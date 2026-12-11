@@ -1,6 +1,6 @@
 # Fleet tracking platform for the dimax C902 (Rust)
 
-A Rust backend, apps and tooling covering every C902 feature for a 100-device fleet, portable to another backend.
+A fast, lean Rust platform (web only) covering every C902 feature for Nextlog's own 100-device fleet in Bolivia, portable to another backend.
 Plan: `docs/plan.md`. Device reference and feature IDs F01–F48: `docs/c902-device.md`.
 
 ## Specs
@@ -10,27 +10,31 @@ Plan: `docs/plan.md`. Device reference and feature IDs F01–F48: `docs/c902-dev
 - **S3** "Todo esto puede gestionarse desde nuestro backend?" Device data, alarms and commands go through our own backend. Voice-only features (listening, SOS call) and first-time SMS setup are the documented exceptions.
 - **S4** "si hago este backend y hago la conexion de estos dispositivos (100) lo podre pasar a otro backend?" The 100 devices can move to another backend: our own domain, a fixed port, raw packets kept, data exports, tee mode (`docs/plan.md` §9).
 - **S5** "Necesito que arranques con la planificacion completa!" The full plan exists as `docs/plan.md`, `docs/c902-device.md` and this document.
+- **S6** "Solo quiero desarrollar algo rapido con todas las funcionalidades que ofrece el c902, con rust, solo web." One Rust server binary plus a web app; no native mobile app, no extra notification channels (`docs/plan.md` §2, D4, D5, D12).
+- **S7** "No implementes aun, terminemos de definir el plan!" No implementation until the user approves the plan.
 
 ## Tasks
 
 | ID | Task | Specs | Route | Commit |
 |----|------|-------|-------|--------|
-| T0 | Planning documents | S1, S2, S3, S4, S5 | inline | uncommitted |
-| T1 | Field validation on the real device (capture server + test script) | S1, S3 | inline | — |
+| T0 | Planning documents | S1–S7 | inline | 8c0888b (v1); v2 uncommitted |
+| T1 | Field validation: T1a bench test, T1b vehicle test (capture mode + test script) | S1, S3 | inline | — |
 | T2 | Protocol crate `gt06` + simulator | S1, S2, S3 | inline | — |
 | T3 | Gateway (sessions, ACKs, raw capture, command delivery, tee mode) | S2, S3, S4 | inline | — |
 | T4 | Storage and decoding pipeline | S1, S3, S4 | inline | — |
-| T5 | Commands and remote configuration | S1, S3 | inline | — |
+| T5 | Commands, remote configuration, automatic config profile | S1, S3 | inline | — |
 | T6 | Alarms and rules (geofence, overspeed, geocoding, engine hours) | S1, S3 | inline | — |
-| T7 | Notifications | S1, S3 | inline | — |
-| T8 | Bulk provisioning CLI | S1, S3, S4 | inline | — |
+| T7 | Notifications (browser push + in-app) | S1, S6 | inline | — |
+| T8 | Fleet rollout (bulk registration, setup checklist) | S1, S3, S4 | inline | — |
 | T9 | API and real time | S2, S3 | inline | — |
 | T10 | Reports | S1 | inline | — |
-| T11 | Web app | S1 | re-evaluate (writer rule) | — |
-| T12 | Mobile app (PWA first) | S1 | re-evaluate (writer rule) | — |
+| T11 | Web app (React + TypeScript) | S1, S6 | re-evaluate (writer rule) | — |
+| T12 | ~~Mobile app~~ dropped: web only (S6) | S6 | — | — |
 | T13 | Operations, security, migration drill | S4 | inline | — |
 
-Routes are defaults. Each task is re-evaluated against the delegation triggers when it starts. Blocker: T1 needs decision D1 (server and domain, `docs/plan.md` §11).
+Order: M1 T2→T1a→T3→T4→T1b · M2 T9→T11→T5 · M3 T6→T7→T10 · M4 T8→T13 (`docs/plan.md` §1).
+
+Routes are defaults. Each task is re-evaluated against the delegation triggers when it starts. Blockers: implementation waits for plan approval (S7). T1 also needs the DNS record `gps.nextlogsrl.com` and TCP 5023 forwarded to the office server.
 
 ## Log
 
@@ -45,3 +49,8 @@ Routes are defaults. Each task is re-evaluated against the delegation triggers w
 - **L8** "Todas las funcionalidades que ofrece este dispositivo gps quiero que esten en el plan de desarrollo. Una pregunta, si hago este backend y hago la conexion de estos dispositivos (100) lo podre pasar a otro backend?" → S1, S4
 - **L9** "Necesito que arranques con la planificacion completa!" → S5. T0 written: `docs/plan.md`, `docs/c902-device.md`, this document.
 - **L10** "Si si, tenemos un servidor propio en mi oficina con una ip publica y un subdomain que aun no cree para este proyecto, pero luego voy a crear gps.nextlogsrl.com pero no entiendo para que necesitas todo eso." → D1: own office server with a public IP; domain `gps.nextlogsrl.com` (DNS record not created yet). T1 stays blocked until the DNS record exists and TCP port 5023 is forwarded to the server. T2 started (approved).
+- **L11** "No implementes aun, terminemos de definir el plan!" → S7. T2 stopped before any code was written.
+- **L12** Answers: office IP "Fija"; platform for "Flota propia"; team "Solo yo + IA"; alerts "Solo quiero desarrollar algo rapido con todas las funcionalidades que ofrece el c902, con rust, solo web." (selected: App / push) → S6.
+- **L13** Answers: web "React + TypeScript"; country "Bolivia"; first-time SMS setup "No entiendo" → decided D6: 2 SMS by hand per device, everything else sent by the platform; listening "Sí, incluirla" → D8.
+- Plan v2: single Rust binary + PostgreSQL/PostGIS, no NATS/Timescale, Caddy HTTPS, office deployment, mobile dropped, browser push only.
+- **L14** "Aun no conectamos el dispositivo a un automovil, pero lo haremos luego." → T1 split into T1a (bench, 12 V supply) and T1b (vehicle, after installation). T2 moves first because it needs no device.

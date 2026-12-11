@@ -11,6 +11,7 @@ Plan: `docs/plan.md`. Device reference and feature IDs F01–F48: `docs/c902-dev
 - **S4** "si hago este backend y hago la conexion de estos dispositivos (100) lo podre pasar a otro backend?" The 100 devices can move to another backend: our own domain, a fixed port, raw packets kept, data exports, tee mode (`docs/plan.md` §9).
 - **S5** "Necesito que arranques con la planificacion completa!" The full plan exists as `docs/plan.md`, `docs/c902-device.md` and this document.
 - **S6** "Solo quiero desarrollar algo rapido con todas las funcionalidades que ofrece el c902, con rust, solo web." One Rust server binary plus a web app; no native mobile app, no extra notification channels (`docs/plan.md` §2, D4, D5, D12).
+- **S8** "Quita todo lo referente a docker por favor" No Docker anywhere: native systemd install on the office server (AlmaLinux), local testing natively on the user's MacBook Air M3.
 - **S7** "No implementes aun, terminemos de definir el plan!" No implementation until the user approves the plan.
 
 ## Tasks
@@ -20,7 +21,7 @@ Plan: `docs/plan.md`. Device reference and feature IDs F01–F48: `docs/c902-dev
 | T0 | Planning documents | S1–S7 | inline | 8c0888b, 8009e92 |
 | T1 | Field validation: T1a bench test, T1b vehicle test (capture mode + test script) | S1, S3 | inline | — |
 | T2 | Protocol crate `gt06` + simulator | S1, S2, S3 | worker | 9d1d2b5, e8c1445 |
-| T3 | Gateway crate `crates/gateway` (sessions, ACKs, capture mode, command delivery, tee mode) | S2, S3, S4 | worker | — |
+| T3 | Gateway crate `crates/gateway` (sessions, ACKs, capture mode, command delivery, tee mode) | S2, S3, S4 | worker | c224276 |
 | T4 | Storage `crates/store` (worker); decoding pipeline in `crates/server` | S1, S3, S4 | worker | store: see git log `feat(store)` |
 | T5 | Commands, remote configuration, automatic config profile | S1, S3 | inline | — |
 | T6 | Alarms and rules: pure logic in `crates/rules` (worker); wiring in `crates/server` | S1, S3 | worker | see git log `feat(rules)` |
@@ -60,3 +61,6 @@ Routes are defaults. Each task is re-evaluated against the delegation triggers w
 - **L18** T4 store delivered (23 tests verified). Decisions for the server task: default `center_numbers` is empty; reprocess must upsert positions/status (decoded fields) and keep events/acks; `DELETE /api/devices/{id}` answers 409 `device_has_history` when the device has positions (no silent history loss); `from`/`to` are half-open [from, to).
 - **L19** T6/T10 rules delivered (64 tests verified). Decisions: overspeed events come from the server rule (device code 0x06 is deduped under the same type); summary `distance_km` = GPS trip distance; engine cut allowed when the last position is 120 s old or more. User chose to name the env template `deploy/env.example` (no leading dot) to respect the sensitive-path policy.
 - **L20** T11 web delivered (63 tests, build verified, browser-checked in mock mode). Contract gaps it reported are closed in `docs/api.md` (error code table with details, optional `to`, push unsubscribe and payload, device_updated/device_deleted/resync live messages, file names, validation limits); the API worker and a web alignment worker follow the amended contract.
+- **L21** "Quita todo lo referente a docker por favor" → S8. Docker removed; native systemd deployment.
+- **L22** Server OS "Otro Linux" then "Tiene almalinux, pero mi laptop es macbook air m3 ahi quiero hacer las pruebas." → install guide for AlmaLinux 9 (dnf, firewalld, SELinux); local test guide for macOS (Apple Silicon) with native PostgreSQL, cargo and npm.
+- **L23** T3 gateway delivered (workspace tests verified; 1,000 simulated devices, ACK max under 3 ms).

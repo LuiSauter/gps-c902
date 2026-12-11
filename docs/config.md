@@ -12,7 +12,7 @@ A single binary, `fleet-server`.
 | `fleet-server serve` | Starts everything: the GT06 gateway, the processing pipeline, the HTTP API, WebSocket, and the static web app. Runs pending migrations on start |
 | `fleet-server capture` | Field-test mode (T1): ACKs login and heartbeat and logs every frame as hex with a UTC timestamp to stdout and to `--out <file>`. Needs no database |
 | `fleet-server migrate` | Applies database migrations, then exits |
-| `fleet-server create-user --username U --role operator\|viewer` | Creates a user; reads the password from stdin |
+| `fleet-server create-user --email E --role operator\|viewer` | Creates a user that logs in with e-mail `E` (stored in lower case); reads the password from stdin |
 | `fleet-server reprocess [--from ISO] [--to ISO]` | Rebuilds positions, status and events from `raw_packets` |
 | `fleet-server import-cells <opencellid.csv> [--mcc 736]` | Imports cell tower locations used as the LBS fallback |
 
@@ -25,7 +25,7 @@ A single binary, `fleet-server`.
 | `FLEET_GT06_ADDR` | `0.0.0.0:5023` | Device TCP port |
 | `FLEET_WEB_DIR` | `./web/dist` | Built web app; SPA fallback to `index.html` |
 | `FLEET_PUBLIC_URL` | `https://gps.nextlogsrl.com` | Used for cookies (`Secure`) and push |
-| `FLEET_ADMIN_USERNAME` / `FLEET_ADMIN_PASSWORD` | unset | When set and no user exists yet, creates this operator on start |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | unset | First operator (no `FLEET_` prefix). On `serve` start, when no user has this e-mail (letter case ignored), it is created as `operator` with this password (at least 8 characters). When it exists nothing changes: the password is never overwritten (change it from the web). With only one of the two set, a warning is logged and nothing is created. An invalid e-mail or a short password stops the start |
 | `FLEET_VAPID_PUBLIC_KEY` / `FLEET_VAPID_PRIVATE_KEY` | unset | Web push keys (base64url). Push is disabled when unset |
 | `FLEET_VAPID_SUBJECT` | `mailto:admin@nextlogsrl.com` | Web push contact |
 | `FLEET_NOMINATIM_URL` | `https://nominatim.openstreetmap.org` | Reverse geocoding. Results are cached; at most 1 request per second |
@@ -36,6 +36,15 @@ A single binary, `fleet-server`.
 | `RUST_LOG` | `info` | Log filter (`tracing`) |
 
 The web build reads `VITE_MAPTILER_KEY` at build time. It is optional.
+
+## Env files
+
+| Part | File | Template | Rules |
+|------|------|----------|-------|
+| Backend | `.env` in the directory where `fleet-server` starts | `env.example` (localhost), `deploy/env.example` (server) | Loaded at startup; variables already set in the environment win; a malformed file stops the start |
+| Frontend | `web/.env` | `web/env.example` | Read by Vite. Only `VITE_*` variables reach the browser (`VITE_MAPTILER_KEY`); `API_PROXY_TARGET` is used by `npm run dev` only. Never put secrets here |
+
+Both files are ignored by git. Step-by-step creation: the root `README.md`.
 
 ## Ports to open on the office router
 

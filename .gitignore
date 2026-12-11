@@ -1,3 +1,6 @@
 /target
+# Local settings with secrets (templates are env.example and web/env.example)
+.env
+.env.*
 **/*.rs.bk
 .DS_Store

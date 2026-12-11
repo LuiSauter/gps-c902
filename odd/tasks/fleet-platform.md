@@ -17,7 +17,7 @@ Plan: `docs/plan.md`. Device reference and feature IDs F01–F48: `docs/c902-dev
 
 | ID | Task | Specs | Route | Commit |
 |----|------|-------|-------|--------|
-| T0 | Planning documents | S1–S7 | inline | 8c0888b (v1); v2 uncommitted |
+| T0 | Planning documents | S1–S7 | inline | 8c0888b, 8009e92 |
 | T1 | Field validation: T1a bench test, T1b vehicle test (capture mode + test script) | S1, S3 | inline | — |
 | T2 | Protocol crate `gt06` + simulator | S1, S2, S3 | inline | — |
 | T3 | Gateway (sessions, ACKs, raw capture, command delivery, tee mode) | S2, S3, S4 | inline | — |
@@ -54,3 +54,4 @@ Routes are defaults. Each task is re-evaluated against the delegation triggers w
 - **L13** Answers: web "React + TypeScript"; country "Bolivia"; first-time SMS setup "No entiendo" → decided D6: 2 SMS by hand per device, everything else sent by the platform; listening "Sí, incluirla" → D8.
 - Plan v2: single Rust binary + PostgreSQL/PostGIS, no NATS/Timescale, Caddy HTTPS, office deployment, mobile dropped, browser push only.
 - **L14** "Aun no conectamos el dispositivo a un automovil, pero lo haremos luego." → T1 split into T1a (bench, 12 V supply) and T1b (vehicle, after installation). T2 moves first because it needs no device.
+- **L15** "Comienza a desarrollarlo por favor, hazlo completamente!" → plan approved (S7 lifted). Decisions while starting: D13 no PostGIS/Timescale (local PostgreSQL 14 has no PostGIS; plain PostgreSQL + `geo` crate), runtime-checked sqlx queries, D14 API contract `docs/api.md`, D15 Spanish UI copy. T2 (worker) and T11 (worker, mock mode against `docs/api.md`) run in parallel on disjoint surfaces.

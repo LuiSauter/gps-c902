@@ -34,6 +34,9 @@ Each milestone ends with something usable on the real fleet. Sizes are relative 
 | D10 | Engine-cut speed limit | Refuse above 20 km/h. *Default* |
 | D11 | Team | One developer + AI (el Gentleman) |
 | D12 | Architecture | **One Rust server binary** (gateway + processing + API + web), PostgreSQL, no message broker. Chosen because of D2, D11 and "fast" |
+| D13 | Database extensions | No PostGIS or TimescaleDB. 100 devices fit plain PostgreSQL; geofence math runs in Rust |
+| D14 | API contract | [`api.md`](api.md) is the single contract between the server (T9) and the web app (T11) |
+| D15 | Web UI language | Spanish UI copy (Bolivian operators), kept in one module for easy editing |
 
 ## 3. Scope
 
@@ -58,7 +61,7 @@ gps.nextlogsrl.com ── office router (static IP) ── forwards 5023 and 443
 │ web         serves the built React app                                              │
 └───────────────────────────────────────────┬──────────────────────────────────────────┘
                                             ▼
-                                   PostgreSQL (+ PostGIS)
+                                   PostgreSQL
 Caddy in front of port 443: automatic HTTPS certificate for gps.nextlogsrl.com
 ```
 
@@ -82,8 +85,8 @@ Modules talk through in-process `tokio` channels. If we ever need to split the b
 | Async and TCP | `tokio`, `tokio-util` codec, `bytes` |
 | CRC | `crc` (`CRC_16_IBM_SDLC` = CRC-16/X-25) |
 | HTTP / WebSocket | `axum`, `tower-http` |
-| Database | PostgreSQL 16 + PostGIS, `sqlx` (compile-time checked queries, migrations) |
-| Geometry | PostGIS for stored geofences; `geo` crate for per-position checks in memory |
+| Database | PostgreSQL (14+), `sqlx` with migrations and runtime-checked queries (no database needed to compile) |
+| Geometry | Geofences stored as JSON; `geo` crate for checks in memory (no PostGIS: one less extension on the office server) |
 | Web push | `web-push` crate (VAPID) |
 | Auth | Session cookies, `argon2` password hashes |
 | Observability | `tracing` logs, a `/metrics` endpoint (Prometheus format) |

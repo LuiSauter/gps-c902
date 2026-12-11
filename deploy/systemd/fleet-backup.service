@@ -7,8 +7,8 @@ After=network-online.target docker.service
 
 [Service]
 Type=oneshot
-# BACKUP_DIR, RCLONE_REMOTE, HEALTHCHECK_PING_URL, PG_MODE ... (see deploy/backup.env.example)
-EnvironmentFile=/etc/fleet-server/backup.env
+# BACKUP_DIR, RCLONE_REMOTE, HEALTHCHECK_PING_URL, PG_MODE ... (see deploy/systemd/backup.conf.example)
+EnvironmentFile=/etc/fleet-server/backup.conf
 ExecStart=/opt/gps-c902/deploy/backup.sh
 Nice=10
 IOSchedulingClass=idle

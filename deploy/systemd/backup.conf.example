@@ -1,5 +1,5 @@
-# /etc/fleet-server/backup.env: settings for backup.sh and restore-test.sh (systemd EnvironmentFile).
-# Install: sudo install -m 600 deploy/systemd/backup.env.example /etc/fleet-server/backup.env
+# /etc/fleet-server/backup.conf: settings for backup.sh and restore-test.sh (systemd EnvironmentFile).
+# Install: sudo install -m 600 deploy/systemd/backup.conf.example /etc/fleet-server/backup.conf
 PG_MODE=docker
 COMPOSE_FILE=/opt/gps-c902/deploy/docker-compose.yml
 BACKUP_DIR=/var/backups/fleet

@@ -12,8 +12,8 @@ web/dist
 
 # Secrets, data and captures
 **/.env
+**/.env.*
 **/*.env
-!**/.env.example
 **/*.dump
 **/*.sql.gz
 **/capture*.log

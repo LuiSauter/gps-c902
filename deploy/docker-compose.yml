@@ -1,5 +1,5 @@
 # Fleet platform on the office server: PostgreSQL + fleet-server + Caddy.
-# Run from deploy/:   cp .env.example .env   (edit it)   then   docker compose up -d
+# Run from deploy/:   cp env.example .env   (edit it)   then   docker compose up -d
 # Runtime contract: docs/config.md. Install guide: deploy/README.md.
 
 name: fleet

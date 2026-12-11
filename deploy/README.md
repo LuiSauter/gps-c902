@@ -8,7 +8,7 @@ Runtime contract (subcommands, variables, ports): [`../docs/config.md`](../docs/
 | `Dockerfile` | Builds the web app and `fleet-server` into one small non-root image |
 | `docker-compose.yml` | The three services, networks, volumes, log rotation |
 | `Caddyfile` | HTTPS for `gps.nextlogsrl.com`, security headers, compression |
-| `.env.example` | Every setting, with comments; copy to `.env` |
+| `env.example` | Every setting, with comments; copy to `.env` |
 | `backup.sh`, `restore.sh`, `restore-test.sh`, `lib.sh` | Backups with off-site copy, restore, weekly restore test |
 | `systemd/` | Timers (and a cron alternative) for backups and restore tests |
 | `register-devices.sh` | Bulk device registration from CSV (`docs/rollout.md`) |
@@ -49,7 +49,7 @@ Runbooks: [`../docs/runbooks/`](../docs/runbooks/). Field test: [`../docs/field-
    ```
 3. Create `.env`:
    ```bash
-   cp .env.example .env && chmod 600 .env
+   cp env.example .env && chmod 600 .env
    openssl rand -hex 32          # → POSTGRES_PASSWORD
    openssl rand -base64 24       # → FLEET_ADMIN_PASSWORD
    npx web-push generate-vapid-keys   # → FLEET_VAPID_PUBLIC_KEY / FLEET_VAPID_PRIVATE_KEY (uncomment them)
@@ -117,7 +117,7 @@ Daily `pg_dump -Fc`, 14 daily + 8 weekly kept in `/var/backups/fleet`, copied of
 2. Settings:
    ```bash
    sudo install -d -m 700 /etc/fleet-server
-   sudo install -m 600 systemd/backup.env.example /etc/fleet-server/backup.env   # edit RCLONE_REMOTE
+   sudo install -m 600 systemd/backup.conf.example /etc/fleet-server/backup.conf   # edit RCLONE_REMOTE
    ```
 3. Install the units (they expect the repository in `/opt/gps-c902`; edit the paths otherwise), run one backup and one restore test by hand, and read the logs:
    ```bash

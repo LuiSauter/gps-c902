@@ -15,7 +15,7 @@ Type=simple
 User=fleet
 Group=fleet
 WorkingDirectory=/opt/fleet-server
-# Variables from docs/config.md (template: deploy/.env.example). Mode 600, owner root.
+# Variables from docs/config.md (template: deploy/env.example). Mode 600, owner root.
 EnvironmentFile=/etc/fleet-server/fleet-server.env
 ExecStart=/opt/fleet-server/fleet-server serve
 Restart=always

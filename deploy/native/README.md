@@ -38,7 +38,7 @@ The alternative to `docker compose` for the office server: PostgreSQL, `fleet-se
    sudo install -d -o root -g root /opt/fleet-server /etc/fleet-server
    sudo install -m 755 target/release/fleet-server /opt/fleet-server/fleet-server
    sudo cp -r web/dist /opt/fleet-server/web
-   sudo install -m 600 deploy/.env.example /etc/fleet-server/fleet-server.env
+   sudo install -m 600 deploy/env.example /etc/fleet-server/fleet-server.env
    ```
 3. Edit `/etc/fleet-server/fleet-server.env`. Native values that differ from Docker:
 
@@ -99,7 +99,7 @@ sudo -u postgres env PG_MODE=native POSTGRES_USER=postgres POSTGRES_DB=fleet \
   RCLONE_REMOTE=offsite:nextlog-fleet-backups /opt/gps-c902/deploy/backup.sh
 ```
 
-For the timers, add `User=postgres` to `fleet-backup.service` and `fleet-restore-test.service`, set `PG_MODE=native` and `POSTGRES_USER=postgres` in `/etc/fleet-server/backup.env`, and configure rclone as the `postgres` user (`sudo -u postgres rclone config`). `restore.sh` checks `systemctl is-active fleet-server` before restoring the live database.
+For the timers, add `User=postgres` to `fleet-backup.service` and `fleet-restore-test.service`, set `PG_MODE=native` and `POSTGRES_USER=postgres` in `/etc/fleet-server/backup.conf` (template: `deploy/systemd/backup.conf.example`), and configure rclone as the `postgres` user (`sudo -u postgres rclone config`). `restore.sh` checks `systemctl is-active fleet-server` before restoring the live database.
 
 ## 6. Updating
 

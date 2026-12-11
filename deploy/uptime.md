@@ -11,7 +11,7 @@ Use a free external monitor, for example **UptimeRobot** (free plan: HTTP, keywo
 | 1 | HTTP(S) keyword | `https://gps.nextlogsrl.com/api/health` | status 200, body contains `"status":"ok"` | 5 min | Web down: server, Caddy, certificate, power or internet |
 | 2 | Port (TCP) | `gps.nextlogsrl.com`, port `5023` | connection accepted | 5 min | Devices cannot connect: server, port forward, power or internet |
 | 3 | SSL certificate expiry | `gps.nextlogsrl.com` | more than 14 days left | daily | Caddy could not renew (port 80 blocked?) |
-| 4 | Heartbeat / cron (e.g. healthchecks.io) | `HEALTHCHECK_PING_URL` in `/etc/fleet-server/backup.env` | one ping per day; period 1 day, grace 2 h | daily | Backup failed or did not run (`backup.sh` pings `<url>/fail` on error) |
+| 4 | Heartbeat / cron (e.g. healthchecks.io) | `HEALTHCHECK_PING_URL` in `/etc/fleet-server/backup.conf` | one ping per day; period 1 day, grace 2 h | daily | Backup failed or did not run (`backup.sh` pings `<url>/fail` on error) |
 
 Notes:
 - Monitor 2 opens and closes a TCP connection without sending a login. The gateway sees it as an empty connection from the monitor's IP; that is expected.

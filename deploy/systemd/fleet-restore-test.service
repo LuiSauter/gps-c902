@@ -5,7 +5,7 @@ After=docker.service
 
 [Service]
 Type=oneshot
-EnvironmentFile=/etc/fleet-server/backup.env
+EnvironmentFile=/etc/fleet-server/backup.conf
 ExecStart=/opt/gps-c902/deploy/restore-test.sh
 Nice=10
 IOSchedulingClass=idle

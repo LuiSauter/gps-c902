@@ -15,6 +15,7 @@ Plan: `docs/plan.md`. Device reference and feature IDs F01–F48: `docs/c902-dev
 - **S9** "No quiero ver ningun dato de pruebas en el proyecto por favor" No demo or fake data in the product: remove the web mock mode and any seed data; automated tests keep temporary data that is dropped after each run.
 - **S10** "desde el .env se cree un usuario administrador admin_email y admin_password" The first admin is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when it does not exist (never overwritten afterwards); every user logs in with email + password.
 - **S11** "agregues un readme principal explicando como levantar el frotend y como levantar el backend con paso a paso para probarlo en localhost sin docker. no hables de docker nunca." + "en el readme agrega bloques de .envs asi ```bash para que sea facil copiar y pegar y ademas una instuccion de como crear el .env para backend y frontend" Root README: step-by-step localhost setup for backend and frontend, copy-paste bash blocks for both env files and how to create them; never mention Docker. Backend reads its env file at startup; frontend uses Vite env files.
+- **S12** "Haz un guia intuitiva para vincular vehiculos nuevos por favor. es un diseño en la web funcional que sea facil de usar como para que cualuqiera entienda..." A functional step-by-step wizard in the web app to link a new vehicle and its GPS, understandable by anyone.
 - **S7** "No implementes aun, terminemos de definir el plan!" No implementation until the user approves the plan.
 
 ## Tasks
@@ -34,6 +35,7 @@ Plan: `docs/plan.md`. Device reference and feature IDs F01–F48: `docs/c902-dev
 | T10 | Reports | S1 | worker | 1e5bfe7, 036ed52 |
 | T11 | Web app (React + TypeScript) | S1, S6 | worker | 96879d7 (+ contract alignment) |
 | T12 | ~~Mobile app~~ dropped: web only (S6) | S6 | — | — |
+| T14 | Vehicle linking wizard in the web (S12) | S12, S1 | worker | — |
 | T13 | Operations, security, migration drill | S4 | worker | 594dc70; drill pending (needs the server) |
 
 Order: M1 T2→T1a→T3→T4→T1b · M2 T9→T11→T5 · M3 T6→T7→T10 · M4 T8→T13 (`docs/plan.md` §1).
@@ -71,3 +73,4 @@ Routes are defaults. Each task is re-evaluated against the delegation triggers w
 - **L25** "el frontend no utiliza .env??? Quiero que sepas una cosa, este este repositorio quiero que agregues un readme principal explicando como levantar el frotend y como levantar el backend con paso a paso para probarlo en localhost sin docker. no hables de docker nunca. Lo vamos a desplegar en almalinux, pero eso luego... Ademas, en el readme agrega bloques de .envs asi ```bash para que sea facil copiar y pegar y ademas una instuccion de como crear el .env para backend y frontend..." → S11. Folded into the S9/S10 follow-up task (same files). AlmaLinux deployment deferred.
 - **L26** "Recuerda que el proyecto tiene que ser algo simple! Solo vamos a testear los gps!" + answer "Dejarlo como está (Recomendado)" → keep every built feature, add nothing new; README kept short and focused on testing the GPS (real C902 via router port forward to the Mac, optional simulator).
 - **L27** S9/S10/S11 delivered: demo mode removed (6f563d8), email login + ADMIN_EMAIL/ADMIN_PASSWORD + env file loading (5d960af), root README + env templates + git-ignored env files (7745fbf). Verified: 236 Rust tests, 79 web tests, build, and the README flow followed on localhost (login by email, device registered, simulator positions at La Paz received, web served). Open: F07 reply and T1 field test need the real device; T8 rollout and T13 drill need the office server. RDD was off (global), so no native review ran.
+- **L28** "Haz un guia intuitiva para vincular vehiculos nuevos por favor. es un diseño en la web funcional que sea facil de usar como para que cualuqiera entienda..." → S12, T14: wizard (vehicle → GPS → install → SMS → wait for connection → done), web-only plus a small setup-sms fix (SERVER,0 when the server address is an IP).

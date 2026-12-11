@@ -1,0 +1,30 @@
+[package]
+name = "simulator"
+description = "Emulates dimax C902 trackers over TCP (GT06) for tests, load and demos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "simulator"
+path = "src/lib.rs"
+
+[[bin]]
+name = "c902-sim"
+path = "src/main.rs"
+
+[dependencies]
+gt06.workspace = true
+tokio.workspace = true
+clap.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

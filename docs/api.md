@@ -9,8 +9,27 @@ The contract between `crates/server` (task T9) and the web app in `web/` (task T
 - **IDs:** integers.
 - **Auth:** session cookie `fleet_session` (HttpOnly, Secure, SameSite=Strict), set by login. Every endpoint except `POST /api/auth/login` requires it; without it the server answers `401`.
 - **Roles:** `viewer` (read only) and `operator` (also commands, configuration and user admin). A write by a viewer answers `403`.
-- **Errors:** `{"error": {"code": "snake_case_code", "message": "Human readable"}}`. Status codes: `400` invalid input, `401`, `403`, `404`, `409` conflict, `422` validation.
-- **Lists** return arrays. Time-range queries use `from` and `to` (ISO UTC, required) and are capped at 31 days.
+- **Errors:** `{"error": {"code": "snake_case_code", "message": "English text for logs", "details": {}}}`. `details` is optional. The web translates `code` to Spanish; it never shows `message`.
+- **Lists** return arrays. Time-range queries use `from` (required) and `to` (optional, default now), half-open `[from, to)`, and are capped at 31 days.
+
+### Error codes
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `invalid_request` | Malformed JSON or query |
+| 401 | `unauthorized` | No or expired session (also on the WebSocket upgrade) |
+| 401 | `invalid_credentials` | Wrong username or password |
+| 403 | `forbidden` | Viewer attempting a write |
+| 404 | `not_found` | Unknown id or `/api` path |
+| 409 | `speed_too_high` | Engine cut refused; `details: {"speed_kmh", "limit_kmh"}` |
+| 409 | `imei_taken`, `username_taken` | Duplicate |
+| 409 | `device_has_history` | Delete of a device with positions |
+| 409 | `cannot_delete_self`, `last_operator` | User admin guards |
+| 422 | `validation_failed` | Field validation; `details: {"field": "..."}` |
+| 422 | `invalid_imei` | IMEI is not 15 digits |
+| 422 | `confirmation_required` | `engine_cut` without `"confirm": true` |
+| 422 | `range_too_long` | Time range over 31 days |
+| 429 | `rate_limited` | Login attempts |
 
 ## Models
 
@@ -165,9 +184,16 @@ The contract between `crates/server` (task T9) and the web app in `web/` (task T
 | `DELETE /api/users/{id}` | operator | — | `204` |
 | `GET /api/push/vapid-public-key` | any | — | `{"key": "base64url"}` |
 | `POST /api/push/subscribe` | any | `{"endpoint", "keys": {"p256dh", "auth"}}` | `204` |
+| `DELETE /api/push/subscribe` | any | `{"endpoint"}` | `204` |
 | `GET /api/health` | — (no auth) | — | `{"status":"ok","connected_devices":N}` |
 
-**Summary report row:** `{"device_id", "distance_km", "engine_hours", "trips", "stops", "max_speed_kmh", "overspeed_count", "alarm_count"}`.
+**Summary report row:** `{"device_id", "distance_km", "engine_hours", "trips", "stops", "max_speed_kmh", "overspeed_count", "alarm_count"}`. `distance_km` is the GPS trip distance; `alarm_count` counts critical and warning events.
+
+**Other report rows** are defined by `crates/rules` (`ReportRows` JSON): `trips` and `stops` reuse the Trip and Stop models, `events` reuses Event; `overspeed` and `geofence_visits` rows are documented in `crates/rules/src/reports.rs`. Downloads use `Content-Disposition: attachment; filename="<kind>_<from date>_<to date>.<csv|xlsx>"`.
+
+**Push payload** (sent to the service worker): `{"event": Event, "device_name": "Camión 01"}`.
+
+**Other rules:** `iccid` is nullable until the device reports it. Polygon rings may be sent open or closed (the server closes them). Circle `radius_m` is 10 to 100,000; a circle's `coordinates` is `[]`. Passwords are at least 8 characters. Settings: `engine_cut_max_speed_kmh` 0–120, `command_password` 1–16 letters or digits, `server_port` 1–65535.
 
 ## Live updates: `GET /api/ws` (WebSocket, session cookie)
 
@@ -179,6 +205,9 @@ The server pushes JSON messages:
 { "type": "event",    "data": Event }
 { "type": "command",  "data": Command }
 { "type": "device",   "data": { "device_id": 1, "online": true, "last_seen_at": "..." } }
+{ "type": "device_updated", "data": Device }          // created, edited, profile applied
+{ "type": "device_deleted", "data": { "device_id": 1 } }
+{ "type": "resync" }                                  // the client fell behind: refetch everything
 ```
 
-The client sends nothing; it reconnects with backoff and refetches lists after reconnecting.
+The client sends nothing; it reconnects with backoff and refetches lists after reconnecting or on `resync`.

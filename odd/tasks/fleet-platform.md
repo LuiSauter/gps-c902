@@ -28,7 +28,7 @@ Plan: `docs/plan.md`. Device reference and feature IDs F01–F48: `docs/c902-dev
 | T8 | Fleet rollout (bulk registration, setup checklist) | S1, S3, S4 | inline | — |
 | T9 | API and real time | S2, S3 | inline | — |
 | T10 | Reports | S1 | inline | — |
-| T11 | Web app (React + TypeScript) | S1, S6 | re-evaluate (writer rule) | — |
+| T11 | Web app (React + TypeScript) | S1, S6 | worker | 96879d7 (+ contract alignment) |
 | T12 | ~~Mobile app~~ dropped: web only (S6) | S6 | — | — |
 | T13 | Operations, security, migration drill | S4 | inline | — |
 
@@ -59,3 +59,4 @@ Routes are defaults. Each task is re-evaluated against the delegation triggers w
 - **L17** T13/T8/T1 docs and deploy delivered (`feat(deploy)` d8e6c48). Pending: the environment template file in deploy/ is blocked by the safety policy for sensitive paths; not worked around; needs the user. Unverified without Docker/Caddy: compose up, image build, Caddy runtime.
 - **L18** T4 store delivered (23 tests verified). Decisions for the server task: default `center_numbers` is empty; reprocess must upsert positions/status (decoded fields) and keep events/acks; `DELETE /api/devices/{id}` answers 409 `device_has_history` when the device has positions (no silent history loss); `from`/`to` are half-open [from, to).
 - **L19** T6/T10 rules delivered (64 tests verified). Decisions: overspeed events come from the server rule (device code 0x06 is deduped under the same type); summary `distance_km` = GPS trip distance; engine cut allowed when the last position is 120 s old or more. User chose to name the env template `deploy/env.example` (no leading dot) to respect the sensitive-path policy.
+- **L20** T11 web delivered (63 tests, build verified, browser-checked in mock mode). Contract gaps it reported are closed in `docs/api.md` (error code table with details, optional `to`, push unsubscribe and payload, device_updated/device_deleted/resync live messages, file names, validation limits); the API worker and a web alignment worker follow the amended contract.

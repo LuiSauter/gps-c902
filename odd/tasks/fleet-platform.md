@@ -26,15 +26,15 @@ Plan: `docs/plan.md`. Device reference and feature IDs F01–F48: `docs/c902-dev
 | T2 | Protocol crate `gt06` + simulator | S1, S2, S3 | worker | 9d1d2b5, e8c1445 |
 | T3 | Gateway crate `crates/gateway` (sessions, ACKs, capture mode, command delivery, tee mode) | S2, S3, S4 | worker | c224276 |
 | T4 | Storage `crates/store` (worker); decoding pipeline in `crates/server` | S1, S3, S4 | worker | store: see git log `feat(store)` |
-| T5 | Commands, remote configuration, automatic config profile | S1, S3 | inline | — |
+| T5 | Commands, remote configuration, automatic config profile | S1, S3 | worker | 036ed52, a5de3c8 |
 | T6 | Alarms and rules: pure logic in `crates/rules` (worker); wiring in `crates/server` | S1, S3 | worker | see git log `feat(rules)` |
-| T7 | Notifications (browser push + in-app) | S1, S6 | inline | — |
-| T8 | Fleet rollout (bulk registration, setup checklist) | S1, S3, S4 | inline | — |
-| T9 | API and real time | S2, S3 | inline | — |
-| T10 | Reports | S1 | inline | — |
+| T7 | Notifications (browser push + in-app) | S1, S6 | worker | 036ed52, a5de3c8, 96879d7 |
+| T8 | Fleet rollout (bulk registration, setup checklist) | S1, S3, S4 | worker | docs/rollout.md, deploy/register-devices.sh; rollout itself pending |
+| T9 | API and real time | S2, S3 | worker | 036ed52, 5d960af |
+| T10 | Reports | S1 | worker | 1e5bfe7, 036ed52 |
 | T11 | Web app (React + TypeScript) | S1, S6 | worker | 96879d7 (+ contract alignment) |
 | T12 | ~~Mobile app~~ dropped: web only (S6) | S6 | — | — |
-| T13 | Operations, security, migration drill | S4 | inline | — |
+| T13 | Operations, security, migration drill | S4 | worker | 594dc70; drill pending (needs the server) |
 
 Order: M1 T2→T1a→T3→T4→T1b · M2 T9→T11→T5 · M3 T6→T7→T10 · M4 T8→T13 (`docs/plan.md` §1).
 
@@ -70,3 +70,4 @@ Routes are defaults. Each task is re-evaluated against the delegation triggers w
 - **L24** "No quiero ver ningun dato de pruebas en el proyecto por favor, ademas te voy a pedir que desde el .env se cree un usuario administrador admin_email y admin_password" + answers: "Demo y datos falsos (Recomendado)", "Sí, todos con email", "ADMIN_EMAIL / ADMIN_PASSWORD", "No tocarla" → S9, S10. Follow-up task after the server worker: email login, ADMIN_* bootstrap, remove web mock mode.
 - **L25** "el frontend no utiliza .env??? Quiero que sepas una cosa, este este repositorio quiero que agregues un readme principal explicando como levantar el frotend y como levantar el backend con paso a paso para probarlo en localhost sin docker. no hables de docker nunca. Lo vamos a desplegar en almalinux, pero eso luego... Ademas, en el readme agrega bloques de .envs asi ```bash para que sea facil copiar y pegar y ademas una instuccion de como crear el .env para backend y frontend..." → S11. Folded into the S9/S10 follow-up task (same files). AlmaLinux deployment deferred.
 - **L26** "Recuerda que el proyecto tiene que ser algo simple! Solo vamos a testear los gps!" + answer "Dejarlo como está (Recomendado)" → keep every built feature, add nothing new; README kept short and focused on testing the GPS (real C902 via router port forward to the Mac, optional simulator).
+- **L27** S9/S10/S11 delivered: demo mode removed (6f563d8), email login + ADMIN_EMAIL/ADMIN_PASSWORD + env file loading (5d960af), root README + env templates + git-ignored env files (7745fbf). Verified: 236 Rust tests, 79 web tests, build, and the README flow followed on localhost (login by email, device registered, simulator positions at La Paz received, web served). Open: F07 reply and T1 field test need the real device; T8 rollout and T13 drill need the office server. RDD was off (global), so no native review ran.

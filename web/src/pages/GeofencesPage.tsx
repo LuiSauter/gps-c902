@@ -9,7 +9,7 @@ import type { Geofence, GeofenceInput, LonLat } from '../api/types';
 import { useAuth } from '../auth/auth';
 import { ErrorBox, Field, Loading } from '../components/ui';
 import { es } from '../i18n/es';
-import { circleToPolygon, closeRing, openRing, validateCircle, validatePolygon, type LatLon } from '../lib/geo';
+import { CIRCLE_RADIUS, circleToPolygon, closeRing, openRing, validateCircle, validatePolygon, type LatLon } from '../lib/geo';
 import { deviceLabel } from '../lib/vehicle';
 import { boundsOf, setGeoJson, useMap } from '../map/useMap';
 
@@ -41,7 +41,7 @@ function draftFrom(g: Geofence): Draft {
     name: g.name,
     color: g.color,
     kind: g.kind,
-    points: openRing(g.coordinates ?? []),
+    points: g.kind === 'polygon' ? openRing(g.coordinates) : [],
     center: g.center,
     radius: String(g.radius_m ?? 300),
     device_ids: [...g.device_ids],
@@ -57,12 +57,12 @@ export function validateDraft(d: Draft): string | null {
 function toInput(d: Draft): GeofenceInput {
   return d.kind === 'polygon'
     ? { name: d.name.trim(), kind: 'polygon', coordinates: closeRing(d.points), center: null, radius_m: null, color: d.color, device_ids: d.device_ids }
-    : { name: d.name.trim(), kind: 'circle', coordinates: null, center: d.center, radius_m: Number(d.radius), color: d.color, device_ids: d.device_ids };
+    : { name: d.name.trim(), kind: 'circle', coordinates: [], center: d.center, radius_m: Number(d.radius), color: d.color, device_ids: d.device_ids };
 }
 
-function ringOf(g: { kind: string; coordinates: LonLat[] | null; center: LatLon | null; radius_m: number | null }): LonLat[] | null {
+function ringOf(g: { kind: string; coordinates: LonLat[]; center: LatLon | null; radius_m: number | null }): LonLat[] | null {
   if (g.kind === 'circle' && g.center && g.radius_m) return circleToPolygon(g.center, g.radius_m);
-  if (g.kind === 'polygon' && g.coordinates && g.coordinates.length >= 3) return closeRing(g.coordinates);
+  if (g.kind === 'polygon' && g.coordinates.length >= 3) return closeRing(g.coordinates);
   return null;
 }
 
@@ -231,7 +231,7 @@ export function GeofencesPage() {
                 <p className="field-hint">{es.geofences.drawCircle}</p>
                 <Field label={es.geofences.radius}>
                   {(id) => (
-                    <input id={id} type="number" min={10} max={100000} value={draft.radius} onChange={(ev) => setDraft({ ...draft, radius: ev.target.value })} />
+                    <input id={id} type="number" min={CIRCLE_RADIUS.min} max={CIRCLE_RADIUS.max} value={draft.radius} onChange={(ev) => setDraft({ ...draft, radius: ev.target.value })} />
                   )}
                 </Field>
                 {draft.center && (

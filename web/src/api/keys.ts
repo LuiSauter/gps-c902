@@ -1,9 +1,6 @@
 // TanStack Query keys, shared by pages and the live stream reducer.
 import type { EventFilter, ReportKind, TimeRange } from './types';
 
-/** Event list filter; `live` lists accept events newer than `to` (range ends "now"). */
-export type EventListFilter = EventFilter & { live?: boolean };
-
 export const keys = {
   me: ['me'] as const,
   devices: ['devices'] as const,
@@ -15,7 +12,7 @@ export const keys = {
   commands: (deviceId: number) => ['commands', deviceId] as const,
   command: (id: number) => ['command', id] as const,
   eventsAll: ['events'] as const,
-  events: (f: EventListFilter) => ['events', f] as const,
+  events: (f: EventFilter) => ['events', f] as const,
   geofences: ['geofences'] as const,
   report: (kind: ReportKind, q: object) => ['report', kind, q] as const,
   settings: ['settings'] as const,

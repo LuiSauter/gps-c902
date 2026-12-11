@@ -26,11 +26,14 @@ const toForm = (s: Settings): Form => ({
   server_port: String(s.server_port),
 });
 
+/** docs/api.md "Other rules": 1-16 letters or digits. */
+export const COMMAND_PASSWORD_RE = /^[A-Za-z0-9]{1,16}$/;
+
 export function validateSettings(f: Form, withPassword: boolean): Partial<Record<keyof Form, string>> {
   const e: Partial<Record<keyof Form, string>> = {};
   const speed = Number(f.engine_cut_max_speed_kmh);
   if (f.engine_cut_max_speed_kmh.trim() === '' || !(speed >= 0 && speed <= 120)) e.engine_cut_max_speed_kmh = es.settings.errors.speed;
-  if (withPassword && !/^\d{6}$/.test(f.command_password)) e.command_password = es.settings.errors.password;
+  if (withPassword && !COMMAND_PASSWORD_RE.test(f.command_password)) e.command_password = es.settings.errors.password;
   const port = Number(f.server_port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) e.server_port = es.settings.errors.port;
   if (!f.server_domain.trim()) e.server_domain = es.settings.errors.domain;
@@ -89,7 +92,7 @@ export function SettingsPage() {
                 </Field>
                 {withPassword && (
                   <Field label={es.settings.commandPassword} error={errors.command_password}>
-                    {(id) => <input id={id} className="mono" inputMode="numeric" maxLength={6} value={form.command_password} onChange={set('command_password')} />}
+                    {(id) => <input id={id} className="mono" autoComplete="off" maxLength={16} value={form.command_password} onChange={set('command_password')} />}
                   </Field>
                 )}
                 <Field label={es.settings.apn}>{(id) => <input id={id} value={form.apn} onChange={set('apn')} />}</Field>

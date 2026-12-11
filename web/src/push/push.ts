@@ -1,5 +1,6 @@
 // Browser push (T7 client side): registers public/sw.js, subscribes with the server's VAPID
-// key and posts the subscription to /api/push/subscribe.
+// key and posts the subscription to /api/push/subscribe; turning it off sends
+// DELETE /api/push/subscribe {endpoint} and unsubscribes the browser.
 import { api } from '../api/client';
 import { MOCK } from '../api/runtime';
 import type { PushSubscriptionBody } from '../api/types';
@@ -55,8 +56,10 @@ export async function enablePush(): Promise<void> {
   await api.pushSubscribe(subscriptionBody(sub));
 }
 
-/** Unsubscribes this browser locally (the contract has no unsubscribe endpoint). */
+/** Removes the subscription on the server first, then in the browser (nothing changes if the server refuses). */
 export async function disablePush(): Promise<void> {
   const sub = await currentSubscription();
-  await sub?.unsubscribe();
+  if (!sub) return;
+  await api.pushUnsubscribe({ endpoint: sub.endpoint });
+  await sub.unsubscribe();
 }

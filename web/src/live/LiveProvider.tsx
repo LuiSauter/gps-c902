@@ -1,5 +1,6 @@
 // Connects to the live stream while logged in, applies messages to the query cache,
-// refetches everything after a reconnect and collects critical alerts for the banner.
+// refetches everything after a reconnect or a `resync` and collects critical alerts for the banner.
+// Device edits and applied profiles arrive as `device_updated`, deletions as `device_deleted`.
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { keys } from '../api/keys';
@@ -22,18 +23,6 @@ export function useLive(): LiveValue {
   return useContext(LiveContext);
 }
 
-const PROFILE_COMMANDS = new Set([
-  'apply_profile',
-  'set_timer',
-  'set_alarm',
-  'set_jammer',
-  'set_center_numbers',
-  'set_timezone',
-  'set_v3',
-  'set_ext_voltage_report',
-  'set_iccid_report',
-]);
-
 export function LiveProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const [state, setState] = useState<LiveState>('connecting');
@@ -52,10 +41,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         }
         if (e.acknowledged_at) setAlerts((a) => a.filter((x) => x.id !== e.id));
       }
-      if (msg.type === 'command' && msg.data.status === 'acknowledged' && PROFILE_COMMANDS.has(msg.data.type)) {
-        void qc.invalidateQueries({ queryKey: keys.device(msg.data.device_id) });
-        void qc.invalidateQueries({ queryKey: keys.devices });
-      }
+      if (msg.type === 'device_deleted') setAlerts((a) => a.filter((x) => x.device_id !== msg.data.device_id));
       if (msg.type === 'device' && !qc.getQueryData<{ id: number }[]>(keys.devices)?.some((d) => d.id === msg.data.device_id)) {
         void qc.invalidateQueries({ queryKey: keys.devices });
       }

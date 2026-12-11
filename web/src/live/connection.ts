@@ -1,5 +1,6 @@
 // Live stream client for GET /api/ws: reconnect with exponential backoff, signal reconnects
-// so the app can invalidate/refetch lists (docs/api.md).
+// so the app can invalidate/refetch lists (docs/api.md). `resync` messages are delivered as
+// messages; the reducer refetches everything for them.
 import type { LiveMessage } from '../api/types';
 
 export interface SocketLike {
@@ -22,7 +23,7 @@ export interface LiveConnectionOptions {
 
 const BASE_MS = 1000;
 const MAX_MS = 30_000;
-const TYPES = new Set(['position', 'status', 'event', 'command', 'device']);
+const DATA_TYPES = new Set(['position', 'status', 'event', 'command', 'device', 'device_updated', 'device_deleted']);
 
 /** 1 s, 2 s, 4 s … capped at 30 s, plus up to 50 % jitter (still capped). */
 export function backoffDelay(attempt: number, random: () => number = Math.random): number {
@@ -34,7 +35,8 @@ export function parseLiveMessage(data: unknown): LiveMessage | null {
   if (typeof data !== 'string') return null;
   try {
     const msg = JSON.parse(data) as { type?: unknown; data?: unknown };
-    if (typeof msg.type === 'string' && TYPES.has(msg.type) && msg.data && typeof msg.data === 'object') {
+    if (msg.type === 'resync') return { type: 'resync' };
+    if (typeof msg.type === 'string' && DATA_TYPES.has(msg.type) && msg.data && typeof msg.data === 'object') {
       return msg as LiveMessage;
     }
   } catch {

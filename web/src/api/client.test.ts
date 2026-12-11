@@ -31,7 +31,37 @@ describe('api client', () => {
     setTransport(async () => jsonResponse(409, { error: { code: 'speed_too_high', message: 'Too fast' } }));
     const err = await api.sendCommand(1, { type: 'engine_cut', params: { confirm: true } }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
-    expect(err).toMatchObject({ status: 409, code: 'speed_too_high', message: 'Too fast' });
+    expect(err).toMatchObject({ status: 409, code: 'speed_too_high', message: 'Too fast', details: {} });
+  });
+
+  it('keeps the optional details object of the error', async () => {
+    setTransport(async () =>
+      jsonResponse(409, { error: { code: 'speed_too_high', message: 'Too fast', details: { speed_kmh: 37, limit_kmh: 20 } } }),
+    );
+    const err = await request('POST', '/api/devices/1/commands').catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 409, code: 'speed_too_high', details: { speed_kmh: 37, limit_kmh: 20 } });
+    setTransport(async () => jsonResponse(422, { error: { code: 'validation_failed', message: 'x', details: { field: 'name' } } }));
+    const v = await request('POST', '/api/devices').catch((e: unknown) => e);
+    expect(v).toMatchObject({ status: 422, code: 'validation_failed', details: { field: 'name' } });
+    setTransport(async () => jsonResponse(422, { error: { code: 'validation_failed', message: 'x', details: 'bad' } }));
+    expect(await request('POST', '/api/devices').catch((e: unknown) => e)).toMatchObject({ details: {} });
+  });
+
+  it('omits "to" for open-ended event lists', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(200, []));
+    setTransport(fetchMock);
+    await api.events({ from: '2026-12-11T00:00:00Z', device_id: 2 });
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('/api/events?from=2026-12-11T00%3A00%3A00Z&device_id=2');
+  });
+
+  it('unsubscribes push with DELETE /api/push/subscribe {endpoint}', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    setTransport(fetchMock);
+    await api.pushUnsubscribe({ endpoint: 'https://push.example/abc' });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/push/subscribe');
+    expect(init.method).toBe('DELETE');
+    expect(JSON.parse(String(init.body))).toEqual({ endpoint: 'https://push.example/abc' });
   });
 
   it('accepts an error body without message', async () => {

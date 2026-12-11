@@ -66,8 +66,10 @@ describe('live reducer: events', () => {
     expect(applyToEvents(list, makeEvent({ id: 5, type: 'acc_on' }), { ...filter, type: 'sos' })).toBe(list);
     expect(applyToEvents(list, makeEvent({ id: 5, time: '2026-12-10T10:00:00Z' }), filter)).toBe(list);
     expect(applyToEvents(list, makeEvent({ id: 5, time: '2026-12-11T17:00:00Z' }), filter)).toBe(list);
-    // live lists are open-ended: newer events are accepted
-    expect(applyToEvents(list, makeEvent({ id: 5, time: '2026-12-11T17:00:00Z' }), { ...filter, live: true })!.length).toBe(2);
+    // the range is half-open [from, to)
+    expect(applyToEvents(list, makeEvent({ id: 5, time: '2026-12-11T16:00:00Z' }), filter)).toBe(list);
+    // lists without "to" are open-ended (the server defaults to now): newer events are accepted
+    expect(applyToEvents(list, makeEvent({ id: 5, time: '2026-12-11T17:00:00Z' }), { from: filter.from })!.length).toBe(2);
     // acknowledging removes the event from an "unacknowledged only" list
     const unack = applyToEvents(list, makeEvent({ id: 1, acknowledged_at: '2026-12-11T15:40:00Z', acknowledged_by: 'a' }), {
       ...filter,
@@ -95,7 +97,7 @@ describe('applyLiveMessage on the query cache', () => {
     const qc = new QueryClient();
     qc.setQueryData<Device[]>(keys.devices, devices());
     qc.setQueryData<Device>(keys.device(1), makeDevice({ id: 1 }));
-    const filter = { from: '2026-12-11T00:00:00Z', to: '2026-12-11T16:00:00Z', live: true };
+    const filter = { from: '2026-12-11T00:00:00Z' };
     qc.setQueryData<FleetEvent[]>(keys.events(filter), []);
     qc.setQueryData<Command[]>(keys.commands(1), []);
 
@@ -111,5 +113,49 @@ describe('applyLiveMessage on the query cache', () => {
     expect(qc.getQueryData<FleetEvent[]>(keys.events(filter))!.map((e) => e.id)).toEqual([7]);
     expect(qc.getQueryData<Command[]>(keys.commands(1))!.map((c) => c.status)).toEqual(['sent']);
     expect(qc.getQueryData<Command>(keys.command(3))).toBeUndefined();
+  });
+});
+
+describe('applyLiveMessage: device_updated, device_deleted, resync', () => {
+  it('upserts device_updated into the list and the device detail', () => {
+    const qc = new QueryClient();
+    qc.setQueryData<Device[]>(keys.devices, devices());
+    qc.setQueryData<Device>(keys.device(2), makeDevice({ id: 2 }));
+    const updated = makeDevice({ id: 2, name: 'Renombrado', profile_applied_at: '2026-12-11T15:10:00Z' });
+    applyLiveMessage(qc, { type: 'device_updated', data: updated });
+    expect(qc.getQueryData<Device[]>(keys.devices)!.map((d) => [d.id, d.name])).toEqual([
+      [1, 'Camión 01'],
+      [2, 'Renombrado'],
+    ]);
+    expect(qc.getQueryData<Device>(keys.device(2))).toEqual(updated);
+
+    const created = makeDevice({ id: 9, name: 'Nuevo' });
+    applyLiveMessage(qc, { type: 'device_updated', data: created });
+    expect(qc.getQueryData<Device[]>(keys.devices)!.map((d) => d.id)).toEqual([1, 2, 9]);
+  });
+
+  it('removes a device on device_deleted', () => {
+    const qc = new QueryClient();
+    qc.setQueryData<Device[]>(keys.devices, devices());
+    qc.setQueryData<Device>(keys.device(1), makeDevice({ id: 1 }));
+    qc.setQueryData<Device>(keys.device(2), makeDevice({ id: 2 }));
+    applyLiveMessage(qc, { type: 'device_deleted', data: { device_id: 1 } });
+    expect(qc.getQueryData<Device[]>(keys.devices)!.map((d) => d.id)).toEqual([2]);
+    expect(qc.getQueryData(keys.device(1))).toBeUndefined();
+    expect(qc.getQueryData<Device>(keys.device(2))!.id).toBe(2);
+    // unknown ids leave the list untouched
+    const before = qc.getQueryData<Device[]>(keys.devices);
+    applyLiveMessage(qc, { type: 'device_deleted', data: { device_id: 42 } });
+    expect(qc.getQueryData<Device[]>(keys.devices)).toBe(before);
+  });
+
+  it('invalidates every cached query on resync', () => {
+    const qc = new QueryClient();
+    qc.setQueryData<Device[]>(keys.devices, devices());
+    qc.setQueryData<FleetEvent[]>(keys.events({ from: '2026-12-11T00:00:00Z' }), []);
+    qc.setQueryData<Command[]>(keys.commands(1), []);
+    applyLiveMessage(qc, { type: 'resync' });
+    const states = qc.getQueryCache().getAll().map((q) => q.state.isInvalidated);
+    expect(states).toEqual([true, true, true]);
   });
 });

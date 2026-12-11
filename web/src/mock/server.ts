@@ -1,6 +1,7 @@
 // In-browser implementation of docs/api.md for mock mode (VITE_MOCK=1 / `npm run dev:mock`).
 // It keeps state in memory, simulates a moving fleet and pushes live messages with the
-// same shapes as GET /api/ws.
+// same shapes as GET /api/ws. Errors use the codes and statuses of the "Error codes" table;
+// only `xlsx_mock` (501) and `push_unavailable` (503) are mock-specific.
 import {
   ALARM_MODES,
   ALARM_NAMES,
@@ -85,14 +86,19 @@ interface SimState {
 const SESSION_KEY = 'fleet-mock-session';
 const STALE_POSITION_MS = 2 * 60_000;
 const TICK_MS = 2000;
+/** A simulation gap this long (e.g. a throttled background tab) means clients fell behind: emit `resync`. */
+const RESYNC_GAP_MS = 30_000;
+const COMMAND_PASSWORD_RE = /^[A-Za-z0-9]{1,16}$/;
 
 class HttpError extends Error {
   readonly status: number;
   readonly code: string;
-  constructor(status: number, code: string, message: string) {
+  readonly details: Record<string, unknown> | undefined;
+  constructor(status: number, code: string, message: string, details?: Record<string, unknown>) {
     super(message);
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -102,14 +108,21 @@ const clone = <T>(v: T): T => structuredClone(v);
 const ok = (body: unknown, status = 200): MockResponse => ({ status, body });
 const noContent = (): MockResponse => ({ status: 204 });
 
-function fail(status: number, code: string, message: string): never {
-  throw new HttpError(status, code, message);
+function fail(status: number, code: string, message: string, details?: Record<string, unknown>): never {
+  throw new HttpError(status, code, message, details);
+}
+
+/** 422 validation_failed with details.field. */
+function invalid(field: string, message: string): never {
+  fail(422, 'validation_failed', message, { field });
 }
 
 function asObject(body: unknown): Record<string, unknown> {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'invalid_body', 'JSON object expected');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'invalid_request', 'JSON object expected');
   return body as Record<string, unknown>;
 }
+
+const dateOf = (ms: number) => toIsoSeconds(ms).slice(0, 10);
 
 const ALARM_CMD: Record<AlarmName, string> = {
   vibration: 'SENALM',
@@ -167,37 +180,37 @@ export function commandText(type: CommandType, params: Record<string, unknown>, 
 }
 
 function validateCommandParams(type: CommandType, p: Record<string, unknown>): void {
-  const bad = (msg: string) => fail(422, 'invalid_params', msg);
+  const bad = (field: string, msg: string) => invalid(`params.${field}`, msg);
   switch (type) {
     case 'engine_cut':
-      if (p.confirm !== true) fail(400, 'confirmation_required', 'engine_cut requires {"confirm": true}');
+      if (p.confirm !== true) fail(422, 'confirmation_required', 'engine_cut requires {"confirm": true}');
       return;
     case 'set_timer': {
       const on = p.acc_on_secs;
       const off = p.acc_off_secs;
-      if (!Number.isInteger(on) || (on as number) < 5 || (on as number) > 60) bad('acc_on_secs must be 5-60');
-      if (!Number.isInteger(off) || (off as number) < 5 || (off as number) > 1800) bad('acc_off_secs must be 5-1800');
+      if (!Number.isInteger(on) || (on as number) < 5 || (on as number) > 60) bad('acc_on_secs', 'acc_on_secs must be 5-60');
+      if (!Number.isInteger(off) || (off as number) < 5 || (off as number) > 1800) bad('acc_off_secs', 'acc_off_secs must be 5-1800');
       return;
     }
     case 'set_alarm':
-      if (!ALARM_NAMES.includes(p.alarm as AlarmName)) bad('unknown alarm');
-      if (!ALARM_MODES.includes(p.mode as (typeof ALARM_MODES)[number])) bad('unknown mode');
-      if (typeof p.enabled !== 'boolean') bad('enabled must be boolean');
+      if (!ALARM_NAMES.includes(p.alarm as AlarmName)) bad('alarm', 'unknown alarm');
+      if (!ALARM_MODES.includes(p.mode as (typeof ALARM_MODES)[number])) bad('mode', 'unknown mode');
+      if (typeof p.enabled !== 'boolean') bad('enabled', 'enabled must be boolean');
       return;
     case 'set_center_numbers':
-      if (!Array.isArray(p.numbers) || p.numbers.length > 3) bad('numbers: up to 3');
+      if (!Array.isArray(p.numbers) || p.numbers.length > 3) bad('numbers', 'numbers: up to 3');
       return;
     case 'set_timezone':
-      if (typeof p.value !== 'string' || !p.value) bad('value required');
+      if (typeof p.value !== 'string' || !p.value) bad('value', 'value required');
       return;
     case 'set_jammer':
     case 'set_v3':
     case 'set_ext_voltage_report':
     case 'set_iccid_report':
-      if (typeof p.enabled !== 'boolean') bad('enabled must be boolean');
+      if (typeof p.enabled !== 'boolean') bad('enabled', 'enabled must be boolean');
       return;
     case 'raw':
-      if (typeof p.text !== 'string' || !p.text.trim()) bad('text required');
+      if (typeof p.text !== 'string' || !p.text.trim()) bad('text', 'text required');
       return;
     default:
       return;
@@ -224,6 +237,7 @@ export class MockServer {
   private readonly sim = new Map<number, SimState>();
   private readonly startedAt = now();
   private failedLogins: number[] = [];
+  private lastTickAt: number | null = null;
   private seq = { device: 0, event: 0, command: 0, geofence: 0, user: 0 };
 
   constructor(opts: MockOptions = {}) {
@@ -361,7 +375,7 @@ export class MockServer {
         id: 1,
         name: 'Depósito El Alto',
         kind: 'circle',
-        coordinates: null,
+        coordinates: [],
         center: { lat: depot.lat, lon: depot.lon },
         radius_m: 400,
         color: '#22c55e',
@@ -499,12 +513,13 @@ export class MockServer {
     return d;
   }
 
+  /** Half-open [from, to); `to` defaults to now. */
   private range(q: URLSearchParams): { from: number; to: number } {
     const from = Date.parse(q.get('from') ?? '');
-    const to = Date.parse(q.get('to') ?? '');
-    if (Number.isNaN(from) || Number.isNaN(to)) fail(400, 'invalid_range', 'from and to are required (ISO UTC)');
-    if (from >= to) fail(400, 'invalid_range', 'from must be before to');
-    if (to - from > MAX_RANGE_MS) fail(400, 'range_too_long', 'Ranges are capped at 31 days');
+    const to = q.get('to') ? Date.parse(q.get('to')!) : now();
+    if (Number.isNaN(from) || Number.isNaN(to)) fail(400, 'invalid_request', 'from is required and from/to must be ISO UTC');
+    if (from >= to) invalid('to', 'from must be before to');
+    if (to - from > MAX_RANGE_MS) fail(422, 'range_too_long', 'Ranges are capped at 31 days');
     return { from, to };
   }
 
@@ -555,7 +570,7 @@ export class MockServer {
     const generated = sim && genEnd > from ? generateTrack(d.id, sim.route, from, genEnd) : [];
     const live = (this.db.tracks.get(d.id) ?? []).filter((p) => {
       const ms = Date.parse(p.device_time);
-      return ms >= from && ms <= to;
+      return ms >= from && ms < to;
     });
     return [...generated, ...live].sort((a, b) => Date.parse(a.device_time) - Date.parse(b.device_time));
   }
@@ -628,6 +643,7 @@ export class MockServer {
         break;
       case 'apply_profile':
         d.profile_applied_at = iso();
+        this.emit({ type: 'device_updated', data: d });
         break;
       case 'reset':
         this.setOnline(d, false, false);
@@ -677,6 +693,8 @@ export class MockServer {
   tick(dt = TICK_MS / 1000): void {
     const t = now();
     const r = this.random;
+    if (this.lastTickAt !== null && t - this.lastTickAt > RESYNC_GAP_MS) this.emit({ type: 'resync' });
+    this.lastTickAt = t;
     for (const d of this.db.devices) {
       const s = this.sim.get(d.id);
       if (!s) continue;
@@ -828,7 +846,7 @@ export class MockServer {
     const devices = this.db.devices.filter((d) => deviceId === null || d.id === deviceId);
     const events = this.db.events.filter((e) => {
       const t = Date.parse(e.time);
-      return t >= from && t <= to && (deviceId === null || e.device_id === deviceId);
+      return t >= from && t < to && (deviceId === null || e.device_id === deviceId);
     });
     switch (kind) {
       case 'summary':
@@ -925,35 +943,46 @@ export class MockServer {
       if (typeof b.imei !== 'string' || !isValidImei(b.imei)) fail(422, 'invalid_imei', 'IMEI must be exactly 15 digits');
       if (this.db.devices.some((d) => d.imei === b.imei && d.id !== existingId)) fail(409, 'imei_taken', 'IMEI already registered');
     }
-    if ('name' in b && (typeof b.name !== 'string' || !b.name.trim())) fail(422, 'invalid_name', 'Name is required');
+    if ('name' in b && (typeof b.name !== 'string' || !b.name.trim())) invalid('name', 'Name is required');
     for (const k of ['plate', 'sim_phone', 'operator', 'notes']) {
-      if (k in b && typeof b[k] !== 'string') fail(422, `invalid_${k}`, `${k} must be a string`);
+      if (k in b && typeof b[k] !== 'string') invalid(k, `${k} must be a string`);
     }
     if ('profile' in b) {
-      const errors = validateProfile(b.profile as ConfigProfile);
-      const first = Object.entries(errors)[0];
-      if (first) fail(422, 'invalid_profile', `${first[0]}: ${first[1]}`);
+      if (!b.profile || typeof b.profile !== 'object') invalid('profile', 'profile must be an object');
+      const first = Object.keys(validateProfile(b.profile as ConfigProfile))[0];
+      if (first) invalid(`profile.${first}`, `profile.${first} is invalid`);
     }
   }
 
   private validateGeofence(g: Omit<Geofence, 'id'>): void {
-    if (!g.name?.trim()) fail(422, 'invalid_name', 'Name is required');
-    if (!/^#[0-9a-fA-F]{6}$/.test(g.color ?? '')) fail(422, 'invalid_color', 'Color must be #rrggbb');
+    if (typeof g.name !== 'string' || !g.name.trim()) invalid('name', 'Name is required');
+    if (!/^#[0-9a-fA-F]{6}$/.test(g.color ?? '')) invalid('color', 'Color must be #rrggbb');
     if (g.kind === 'polygon') {
-      const err = validatePolygon(g.coordinates ?? []);
-      if (err) fail(422, 'invalid_polygon', 'Polygon needs at least 3 distinct points');
+      if (validatePolygon(g.coordinates)) invalid('coordinates', 'Polygon needs at least 3 distinct points');
     } else if (g.kind === 'circle') {
-      if (validateCircle(g.center, g.radius_m ?? Number.NaN)) fail(422, 'invalid_circle', 'Circle needs a center and 10-100000 m radius');
-    } else fail(422, 'invalid_kind', 'kind must be polygon or circle');
+      if (validateCircle(g.center, 10)) invalid('center', 'Circle needs a center');
+      if (validateCircle(g.center, g.radius_m ?? Number.NaN)) invalid('radius_m', 'radius_m must be 10-100000');
+    } else invalid('kind', 'kind must be polygon or circle');
     if (!Array.isArray(g.device_ids) || g.device_ids.some((id) => !this.db.devices.some((d) => d.id === id))) {
-      fail(422, 'invalid_device_ids', 'Unknown device id');
+      invalid('device_ids', 'Unknown device id');
     }
   }
 
+  /** Polygon rings may arrive open or closed (closed here); a circle's coordinates is []. */
   private normalizeGeofence(g: Omit<Geofence, 'id'>): Omit<Geofence, 'id'> {
+    const coordinates = Array.isArray(g.coordinates) ? g.coordinates : [];
     return g.kind === 'polygon'
-      ? { ...g, coordinates: closeRing(g.coordinates ?? []), center: null, radius_m: null }
-      : { ...g, coordinates: null };
+      ? { ...g, coordinates: closeRing(coordinates), center: null, radius_m: null }
+      : { ...g, coordinates: [] };
+  }
+
+  /** "Delete of a device with positions" is refused (docs/api.md). */
+  private hasHistory(d: Device): boolean {
+    return d.last_position !== null || this.sim.has(d.id) || (this.db.tracks.get(d.id)?.length ?? 0) > 0;
+  }
+
+  private operatorCount(): number {
+    return this.db.users.filter((u) => u.role === 'operator').length;
   }
 
   // ---------------------------------------------------------------- HTTP
@@ -962,7 +991,10 @@ export class MockServer {
     try {
       return this.route(req);
     } catch (e) {
-      if (e instanceof HttpError) return { status: e.status, body: { error: { code: e.code, message: e.message } } };
+      if (e instanceof HttpError) {
+        const error = { code: e.code, message: e.message, ...(e.details ? { details: e.details } : {}) };
+        return { status: e.status, body: { error } };
+      }
       return { status: 500, body: { error: { code: 'internal', message: e instanceof Error ? e.message : String(e) } } };
     }
   }
@@ -1017,7 +1049,7 @@ export class MockServer {
       this.requireOperator();
       const b = asObject(req.body);
       if (!('imei' in b)) fail(422, 'invalid_imei', 'IMEI is required');
-      if (!('name' in b)) fail(422, 'invalid_name', 'Name is required');
+      if (!('name' in b)) invalid('name', 'Name is required');
       this.validateDeviceFields(b, null);
       const d: Device = {
         id: ++this.seq.device,
@@ -1037,6 +1069,7 @@ export class MockServer {
         created_at: iso(),
       };
       this.db.devices.push(d);
+      this.emit({ type: 'device_updated', data: d });
       return ok(clone(d), 201);
     }
     if (is('GET', /^\/api\/devices\/(\d+)$/)) return ok(clone(this.device(id())));
@@ -1051,15 +1084,19 @@ export class MockServer {
       if (b.profile && JSON.stringify(b.profile) !== JSON.stringify(d.profile)) {
         d.profile = clone(b.profile as ConfigProfile);
         d.profile_applied_at = null;
+        this.emit({ type: 'device_updated', data: d });
         this.createCommand(d, 'apply_profile', {}, op.username);
+      } else {
+        this.emit({ type: 'device_updated', data: d });
       }
       return ok(clone(d));
     }
     if (is('DELETE', /^\/api\/devices\/(\d+)$/)) {
       this.requireOperator();
       const d = this.device(id());
+      if (this.hasHistory(d)) fail(409, 'device_has_history', 'Devices with positions cannot be deleted');
       this.db.devices = this.db.devices.filter((x) => x.id !== d.id);
-      this.sim.delete(d.id);
+      this.emit({ type: 'device_deleted', data: { device_id: d.id } });
       return noContent();
     }
     if (is('GET', /^\/api\/devices\/(\d+)\/setup-sms$/)) {
@@ -1090,14 +1127,17 @@ export class MockServer {
       const d = this.device(id());
       const b = asObject(req.body);
       const type = b.type as CommandType;
-      if (!COMMAND_TYPES.includes(type)) fail(400, 'invalid_command_type', 'Unknown command type');
+      if (!COMMAND_TYPES.includes(type)) invalid('type', 'Unknown command type');
       const p = (b.params ?? {}) as Record<string, unknown>;
       validateCommandParams(type, p);
       if (type === 'engine_cut') {
         const pos = d.last_position;
         const limit = this.db.settings.engine_cut_max_speed_kmh;
         if (pos && now() - Date.parse(pos.device_time) < STALE_POSITION_MS && pos.speed_kmh > limit) {
-          fail(409, 'speed_too_high', `Speed ${pos.speed_kmh} km/h is above ${limit} km/h`);
+          fail(409, 'speed_too_high', `Speed ${pos.speed_kmh} km/h is above ${limit} km/h`, {
+            speed_kmh: pos.speed_kmh,
+            limit_kmh: limit,
+          });
         }
       }
       return ok(clone(this.createCommand(d, type, p, op.username)), 202);
@@ -1124,14 +1164,14 @@ export class MockServer {
       const r = this.range(q);
       const deviceId = q.get('device_id') ? Number(q.get('device_id')) : null;
       const type = q.get('type');
-      if (type && !(EVENT_TYPES as readonly string[]).includes(type)) fail(400, 'invalid_type', 'Unknown event type');
+      if (type && !(EVENT_TYPES as readonly string[]).includes(type)) fail(400, 'invalid_request', 'Unknown event type');
       const unack = q.get('unacknowledged') === 'true';
       const list = this.db.events
         .filter((e) => {
           const t = Date.parse(e.time);
           return (
             t >= r.from &&
-            t <= r.to &&
+            t < r.to &&
             (deviceId === null || e.device_id === deviceId) &&
             (!type || e.type === type) &&
             (!unack || !e.acknowledged_at)
@@ -1194,11 +1234,14 @@ export class MockServer {
         return {
           status: 200,
           text: toCsv(rows),
-          headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${kind}.csv"` },
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="${kind}_${dateOf(r.from)}_${dateOf(r.to)}.csv"`,
+          },
         };
       }
       if (format === 'xlsx') fail(501, 'xlsx_mock', 'XLSX is generated by the server; not available in mock mode');
-      fail(400, 'invalid_format', 'format must be json, csv or xlsx');
+      fail(400, 'invalid_request', 'format must be json, csv or xlsx');
     }
 
     // settings
@@ -1212,14 +1255,16 @@ export class MockServer {
       const b = asObject(req.body) as Partial<Settings>;
       const next = { ...this.db.settings, ...b };
       if (typeof next.engine_cut_max_speed_kmh !== 'number' || next.engine_cut_max_speed_kmh < 0 || next.engine_cut_max_speed_kmh > 120) {
-        fail(422, 'invalid_settings', 'engine_cut_max_speed_kmh must be 0-120');
+        invalid('engine_cut_max_speed_kmh', 'engine_cut_max_speed_kmh must be 0-120');
       }
-      if (!/^\d{6}$/.test(String(next.command_password))) fail(422, 'invalid_settings', 'command_password must be 6 digits');
+      if (typeof next.command_password !== 'string' || !COMMAND_PASSWORD_RE.test(next.command_password)) {
+        invalid('command_password', 'command_password must be 1-16 letters or digits');
+      }
       if (!Number.isInteger(next.server_port) || next.server_port < 1 || next.server_port > 65535) {
-        fail(422, 'invalid_settings', 'server_port must be 1-65535');
+        invalid('server_port', 'server_port must be 1-65535');
       }
-      if (typeof next.server_domain !== 'string' || !next.server_domain.trim()) fail(422, 'invalid_settings', 'server_domain is required');
-      if (typeof next.apn !== 'string') fail(422, 'invalid_settings', 'apn must be a string');
+      if (typeof next.server_domain !== 'string' || !next.server_domain.trim()) invalid('server_domain', 'server_domain is required');
+      if (typeof next.apn !== 'string') invalid('apn', 'apn must be a string');
       this.db.settings = next as Required<Settings>;
       return ok({ ...this.db.settings });
     }
@@ -1233,9 +1278,9 @@ export class MockServer {
       this.requireOperator();
       const b = asObject(req.body);
       const username = String(b.username ?? '').trim();
-      if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) fail(422, 'invalid_username', 'Username: 3-32 letters, digits, . _ -');
-      if (typeof b.password !== 'string' || b.password.length < 8) fail(422, 'invalid_password', 'Password: at least 8 characters');
-      if (b.role !== 'viewer' && b.role !== 'operator') fail(422, 'invalid_role', 'Role must be viewer or operator');
+      if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) invalid('username', 'Username: 3-32 letters, digits, . _ -');
+      if (typeof b.password !== 'string' || b.password.length < 8) invalid('password', 'Password: at least 8 characters');
+      if (b.role !== 'viewer' && b.role !== 'operator') invalid('role', 'Role must be viewer or operator');
       if (this.db.users.some((u) => u.username === username)) fail(409, 'username_taken', 'Username already exists');
       const u: StoredUser = { id: ++this.seq.user, username, role: b.role as Role, created_at: iso(), password: b.password };
       this.db.users.push(u);
@@ -1247,26 +1292,30 @@ export class MockServer {
       if (!u) fail(404, 'not_found', 'User not found');
       const b = asObject(req.body);
       if (b.password !== undefined) {
-        if (typeof b.password !== 'string' || b.password.length < 8) fail(422, 'invalid_password', 'Password: at least 8 characters');
-        u.password = b.password;
+        if (typeof b.password !== 'string' || b.password.length < 8) invalid('password', 'Password: at least 8 characters');
       }
       if (b.role !== undefined) {
-        if (b.role !== 'viewer' && b.role !== 'operator') fail(422, 'invalid_role', 'Role must be viewer or operator');
-        if (u.id === user.id && b.role !== 'operator') fail(409, 'cannot_demote_self', 'You cannot remove your own operator role');
-        u.role = b.role;
+        if (b.role !== 'viewer' && b.role !== 'operator') invalid('role', 'Role must be viewer or operator');
+        if (u.role === 'operator' && b.role !== 'operator' && this.operatorCount() <= 1) {
+          fail(409, 'last_operator', 'At least one operator must remain');
+        }
       }
+      if (b.password !== undefined) u.password = b.password as string;
+      if (b.role !== undefined) u.role = b.role as Role;
       return ok(this.publicUser(u));
     }
     if (is('DELETE', /^\/api\/users\/(\d+)$/)) {
       this.requireOperator();
       if (id() === user.id) fail(409, 'cannot_delete_self', 'You cannot delete yourself');
-      if (!this.db.users.some((x) => x.id === id())) fail(404, 'not_found', 'User not found');
+      const target = this.db.users.find((x) => x.id === id());
+      if (!target) fail(404, 'not_found', 'User not found');
+      if (target.role === 'operator' && this.operatorCount() <= 1) fail(409, 'last_operator', 'At least one operator must remain');
       this.db.users = this.db.users.filter((x) => x.id !== id());
       return noContent();
     }
 
     // push (browser push needs a real server)
-    if (is('GET', /^\/api\/push\/vapid-public-key$/) || is('POST', /^\/api\/push\/subscribe$/)) {
+    if (is('GET', /^\/api\/push\/vapid-public-key$/) || is('POST', /^\/api\/push\/subscribe$/) || is('DELETE', /^\/api\/push\/subscribe$/)) {
       fail(503, 'push_unavailable', 'Push is not available in mock mode');
     }
 

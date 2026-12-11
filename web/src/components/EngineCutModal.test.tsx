@@ -54,13 +54,39 @@ describe('EngineCutModal', () => {
     expect(JSON.parse(String(init.body))).toEqual({ type: 'engine_cut', params: { confirm: true } });
   });
 
-  it('shows a clear message on 409 speed_too_high and stays open', async () => {
-    setTransport(async () => json(409, { error: { code: 'speed_too_high', message: 'Speed above limit' } }));
+  it('shows speed and limit from the 409 speed_too_high details and stays open', async () => {
+    setTransport(async () =>
+      json(409, { error: { code: 'speed_too_high', message: 'Speed above limit', details: { speed_kmh: 37, limit_kmh: 20 } } }),
+    );
     const onClose = vi.fn();
-    renderWithProviders(<EngineCutModal device={device} maxSpeedKmh={20} onClose={onClose} />);
+    renderWithProviders(<EngineCutModal device={device} maxSpeedKmh={25} onClose={onClose} />);
     await userEvent.type(screen.getByLabelText(es.commands.cutInputLabel), 'CORTAR');
     await userEvent.click(screen.getByRole('button', { name: es.commands.cutSubmit }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(es.errors.speed_too_high(20));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(es.errors.speed_too_high(37, 20));
+    expect(alert).toHaveTextContent('37 km/h');
+    expect(alert).toHaveTextContent('20 km/h');
+    expect(alert).not.toHaveTextContent('Speed above limit');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the settings limit when speed_too_high has no details', async () => {
+    setTransport(async () => json(409, { error: { code: 'speed_too_high', message: 'Speed above limit' } }));
+    renderWithProviders(<EngineCutModal device={device} maxSpeedKmh={20} onClose={() => {}} />);
+    await userEvent.type(screen.getByLabelText(es.commands.cutInputLabel), 'CORTAR');
+    await userEvent.click(screen.getByRole('button', { name: es.commands.cutSubmit }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(es.errors.speed_too_high(undefined, 20));
+  });
+
+  it('shows the confirmation message on 422 confirmation_required and stays open', async () => {
+    setTransport(async () => json(422, { error: { code: 'confirmation_required', message: 'confirm required' } }));
+    const onClose = vi.fn();
+    renderWithProviders(<EngineCutModal device={device} onClose={onClose} />);
+    await userEvent.type(screen.getByLabelText(es.commands.cutInputLabel), 'CORTAR');
+    await userEvent.click(screen.getByRole('button', { name: es.commands.cutSubmit }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(es.errors.confirmation_required);
+    expect(alert).not.toHaveTextContent('confirm required');
     expect(onClose).not.toHaveBeenCalled();
   });
 });

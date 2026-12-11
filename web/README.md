@@ -21,8 +21,11 @@ in `src/i18n/es.ts`; times are shown in `America/La_Paz` as `dd/MM/yyyy HH:mm:ss
 `/api/ws` socket with `src/mock/` — an implementation of the whole contract with five
 vehicles moving around La Paz / El Alto, random alarms (including `sos` and `power_cut`),
 commands that go `pending → sent → acknowledged`, the `409 speed_too_high` engine-cut guard,
-trips/stops/reports and CSV export. Logins: `admin/admin` (operator), `viewer/viewer` (viewer).
-State is kept in memory and resets on reload. XLSX export and browser push need the real server.
+trips/stops/reports and CSV export, the error codes and validation limits of the contract, and
+the live `device_updated` / `device_deleted` / `resync` messages (`resync` after a simulation
+gap, e.g. a throttled background tab). Logins: `admin/admin` (operator), `viewer/viewer` (viewer).
+State is kept in memory and resets on reload. XLSX export and browser push need the real server
+(the mock answers them with its own `xlsx_mock` / `push_unavailable` codes).
 
 ## Environment
 
@@ -36,7 +39,8 @@ State is kept in memory and resets on reload. XLSX export and browser push need 
 - `src/api/` — typed models (`types.ts`), the single API client (`client.ts`), query keys.
 - `src/live/` — WebSocket connection with backoff, cache reducer for live messages, alerts.
 - `src/mock/` — fake server for mock mode.
-- `src/lib/` — pure helpers: time, profile validation, CSV import, geofence geometry.
+- `src/lib/` — pure helpers: time, profile validation, CSV import, geofence geometry, and
+  `errors.ts`, which turns API error codes into Spanish (the server `message` is never shown).
 - `src/pages/`, `src/components/`, `src/map/` — UI.
-- `public/sw.js` — service worker for browser push (payload: an Event JSON). Its Spanish event
+- `public/sw.js` — service worker for browser push (payload: `{"event": Event, "device_name"}`). Its Spanish event
   labels mirror `es.events.types`, because a service worker cannot import the app bundle.

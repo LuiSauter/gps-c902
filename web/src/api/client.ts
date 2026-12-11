@@ -28,12 +28,16 @@ import type {
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  /** optional structured details, e.g. {speed_kmh, limit_kmh} or {field} */
+  readonly details: Record<string, unknown>;
 
-  constructor(status: number, code: string, message: string) {
+  /** `message` is the server's English text, kept for logs only; the UI translates `code`. */
+  constructor(status: number, code: string, message: string, details: Record<string, unknown> = {}) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -86,17 +90,21 @@ export function apiUrl(path: string, query?: Query): string {
 async function toApiError(res: Response): Promise<ApiError> {
   let code = `http_${res.status}`;
   let message = res.statusText || '';
+  let details: Record<string, unknown> = {};
   try {
     const body: unknown = await res.json();
-    const err = (body as { error?: { code?: unknown; message?: unknown } } | null)?.error;
+    const err = (body as { error?: { code?: unknown; message?: unknown; details?: unknown } } | null)?.error;
     if (err && typeof err.code === 'string') {
       code = err.code;
       message = typeof err.message === 'string' ? err.message : '';
+      if (err.details && typeof err.details === 'object' && !Array.isArray(err.details)) {
+        details = err.details as Record<string, unknown>;
+      }
     }
   } catch {
     // not JSON: keep the http_<status> fallback
   }
-  return new ApiError(res.status, code, message);
+  return new ApiError(res.status, code, message, details);
 }
 
 async function send(method: string, path: string, opts: { query?: Query; body?: unknown } = {}): Promise<Response> {
@@ -130,6 +138,8 @@ export async function request<T>(method: string, path: string, opts: { query?: Q
 function rangeQuery(r: TimeRange): Query {
   return { from: r.from, to: r.to };
 }
+
+const dateOf = (iso: string | undefined) => (iso ?? new Date().toISOString()).slice(0, 10);
 
 function filenameFrom(res: Response, fallback: string): string {
   const cd = res.headers.get('Content-Disposition') ?? '';
@@ -188,7 +198,7 @@ export const api = {
       query: { from: q.from, to: q.to, device_id: q.device_id, format },
     });
     const blob = await res.blob();
-    return { blob, filename: filenameFrom(res, `${kind}.${format}`) };
+    return { blob, filename: filenameFrom(res, `${kind}_${dateOf(q.from)}_${dateOf(q.to)}.${format}`) };
   },
 
   // settings
@@ -204,11 +214,11 @@ export const api = {
   // push
   vapidPublicKey: () => request<{ key: string }>('GET', '/api/push/vapid-public-key'),
   pushSubscribe: (body: PushSubscriptionBody) => request<void>('POST', '/api/push/subscribe', { body }),
+  pushUnsubscribe: (body: { endpoint: string }) => request<void>('DELETE', '/api/push/subscribe', { body }),
 
   health: () => request<Health>('GET', '/api/health'),
 };
 
-/** Error code → user-facing message (Spanish), with the server message as fallback. */
 export function isApiError(e: unknown): e is ApiError {
   return e instanceof ApiError;
 }

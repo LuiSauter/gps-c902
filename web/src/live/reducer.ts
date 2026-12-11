@@ -1,7 +1,7 @@
 // Applies /api/ws messages (docs/api.md "Live updates") to cached query data.
 import type { QueryClient } from '@tanstack/react-query';
-import { keys, type EventListFilter } from '../api/keys';
-import type { Command, Device, FleetEvent, LiveMessage } from '../api/types';
+import { keys } from '../api/keys';
+import type { Command, Device, EventFilter, FleetEvent, LiveMessage } from '../api/types';
 
 const EVENTS_CAP = 500;
 const COMMANDS_CAP = 100;
@@ -11,7 +11,10 @@ function deviceIdOf(msg: LiveMessage): number | null {
     case 'position':
     case 'status':
     case 'device':
+    case 'device_deleted':
       return msg.data.device_id;
+    case 'device_updated':
+      return msg.data.id;
     default:
       return null;
   }
@@ -32,6 +35,8 @@ export function applyToDevice(device: Device | undefined, msg: LiveMessage): Dev
       return { ...device, status: msg.data };
     case 'device':
       return { ...device, online: msg.data.online, last_seen_at: msg.data.last_seen_at };
+    case 'device_updated':
+      return msg.data;
     default:
       return device;
   }
@@ -42,6 +47,8 @@ export function applyToDevices(list: Device[] | undefined, msg: LiveMessage): De
   const id = deviceIdOf(msg);
   if (id === null) return list;
   const idx = list.findIndex((d) => d.id === id);
+  if (msg.type === 'device_deleted') return idx < 0 ? list : list.filter((d) => d.id !== id);
+  if (msg.type === 'device_updated' && idx < 0) return [...list, msg.data];
   if (idx < 0) return list;
   const next = applyToDevice(list[idx], msg);
   if (next === list[idx]) return list;
@@ -50,18 +57,19 @@ export function applyToDevices(list: Device[] | undefined, msg: LiveMessage): De
   return copy;
 }
 
-export function eventMatches(e: FleetEvent, f: EventListFilter): boolean {
+/** Whether an event belongs to a list query; ranges are half-open [from, to) and open-ended without `to`. */
+export function eventMatches(e: FleetEvent, f: EventFilter): boolean {
   if (f.device_id !== undefined && e.device_id !== f.device_id) return false;
   if (f.type !== undefined && e.type !== f.type) return false;
   if (f.unacknowledged && e.acknowledged_at) return false;
   const t = Date.parse(e.time);
   if (t < Date.parse(f.from)) return false;
-  if (!f.live && t > Date.parse(f.to)) return false;
+  if (f.to !== undefined && t >= Date.parse(f.to)) return false;
   return true;
 }
 
 /** Upserts an event into a filtered list (newest first); removes it when it stops matching. */
-export function applyToEvents(list: FleetEvent[] | undefined, e: FleetEvent, f: EventListFilter): FleetEvent[] | undefined {
+export function applyToEvents(list: FleetEvent[] | undefined, e: FleetEvent, f: EventFilter): FleetEvent[] | undefined {
   if (!list) return list;
   const idx = list.findIndex((x) => x.id === e.id);
   const matches = eventMatches(e, f);
@@ -91,9 +99,20 @@ export function applyLiveMessage(qc: QueryClient, msg: LiveMessage): void {
       qc.setQueryData<Device[]>(keys.devices, (old) => applyToDevices(old, msg));
       qc.setQueryData<Device>(keys.device(msg.data.device_id), (old) => applyToDevice(old, msg));
       return;
+    case 'device_updated':
+      qc.setQueryData<Device[]>(keys.devices, (old) => applyToDevices(old, msg));
+      qc.setQueryData<Device>(keys.device(msg.data.id), msg.data);
+      return;
+    case 'device_deleted':
+      qc.setQueryData<Device[]>(keys.devices, (old) => applyToDevices(old, msg));
+      qc.removeQueries({ queryKey: keys.device(msg.data.device_id), exact: true });
+      return;
+    case 'resync':
+      void qc.invalidateQueries();
+      return;
     case 'event': {
       for (const q of qc.getQueryCache().findAll({ queryKey: keys.eventsAll })) {
-        const filter = q.queryKey[1] as EventListFilter | undefined;
+        const filter = q.queryKey[1] as EventFilter | undefined;
         if (!filter) continue;
         qc.setQueryData<FleetEvent[]>(q.queryKey, (old) => applyToEvents(old, msg.data, filter));
       }

@@ -1,5 +1,6 @@
 /* Service worker for browser push notifications (T7, D5).
- * Push payload: an Event JSON from docs/api.md. Plain JS: it is served as-is from /sw.js.
+ * Push payload (docs/api.md): {"event": Event, "device_name": "Camión 01"}.
+ * Plain JS: it is served as-is from /sw.js.
  * The Spanish labels below mirror src/i18n/es.ts (events.types); a service worker
  * cannot import the app bundle, so keep both in sync. */
 'use strict';
@@ -41,17 +42,19 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
 self.addEventListener('push', (event) => {
-  let ev;
+  let payload;
   try {
-    ev = event.data ? event.data.json() : null;
+    payload = event.data ? event.data.json() : null;
   } catch {
-    ev = null;
+    payload = null;
   }
+  const ev = payload && payload.event && typeof payload.event === 'object' ? payload.event : null;
+  const vehicle = payload && typeof payload.device_name === 'string' && payload.device_name ? payload.device_name : ev ? `Vehículo #${ev.device_id}` : '';
   const label = ev && TYPE_LABELS[ev.type] ? TYPE_LABELS[ev.type] : 'Alerta de flota';
   const critical = ev && ev.severity === 'critical';
   const when = ev && ev.time ? timeFmt.format(new Date(ev.time)) : '';
   const title = critical ? `⚠ ${label}` : label;
-  const body = ev ? `Vehículo #${ev.device_id}${when ? ` · ${when}` : ''}` : '';
+  const body = ev ? `${vehicle}${when ? ` · ${when}` : ''}` : '';
   event.waitUntil(
     self.registration.showNotification(title, {
       body,

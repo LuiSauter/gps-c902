@@ -2,7 +2,7 @@
 // the plate or the word CORTAR before sending {"confirm": true}.
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ApiError, api } from '../api/client';
+import { api } from '../api/client';
 import type { Device } from '../api/types';
 import { es } from '../i18n/es';
 import { applyLiveMessage } from '../live/reducer';
@@ -30,7 +30,6 @@ export function EngineCutModal({
   });
   const p = device.last_position;
   const fresh = isPositionFresh(device);
-  const tooFast = cut.error instanceof ApiError && cut.error.code === 'speed_too_high';
 
   return (
     <Modal title={es.commands.cutTitle} onClose={onClose}>
@@ -59,13 +58,8 @@ export function EngineCutModal({
             />
           )}
         </Field>
-        {tooFast ? (
-          <div className="error-box" role="alert">
-            {es.errors.speed_too_high(maxSpeedKmh)}
-          </div>
-        ) : (
-          <ErrorBox error={cut.error} />
-        )}
+        {/* speed_too_high shows speed and limit from the error details (settings limit as fallback) */}
+        <ErrorBox error={cut.error} ctx={{ maxSpeedKmh }} />
         <div className="row-end">
           <button type="button" onClick={onClose}>
             {es.app.cancel}

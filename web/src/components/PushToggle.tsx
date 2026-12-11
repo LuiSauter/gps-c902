@@ -17,8 +17,9 @@ export function PushToggle() {
   const toggle = async () => {
     setBusy(true);
     setError(null);
+    const turningOff = !!enabled;
     try {
-      if (enabled) {
+      if (turningOff) {
         await disablePush();
         setEnabled(false);
       } else {
@@ -26,7 +27,8 @@ export function PushToggle() {
         setEnabled(true);
       }
     } catch (e) {
-      setError(e instanceof Error && e.message === 'permission_denied' ? es.push.denied : `${es.push.error} ${errorMessage(e)}`);
+      if (e instanceof Error && e.message === 'permission_denied') setError(es.push.denied);
+      else setError(`${turningOff ? es.push.disableError : es.push.error} ${errorMessage(e)}`);
     } finally {
       setBusy(false);
     }

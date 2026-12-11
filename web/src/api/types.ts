@@ -257,7 +257,8 @@ export interface Geofence {
   id: number;
   name: string;
   kind: 'polygon' | 'circle';
-  coordinates: LonLat[] | null;
+  /** polygon ring (open or closed; the server closes it); `[]` for circles */
+  coordinates: LonLat[];
   center: { lat: number; lon: number } | null;
   radius_m: number | null;
   color: string;
@@ -302,6 +303,12 @@ export interface PushSubscriptionBody {
   keys: { p256dh: string; auth: string };
 }
 
+/** Payload of a browser push message (handled by public/sw.js). */
+export interface PushPayload {
+  event: FleetEvent;
+  device_name: string;
+}
+
 export interface Health {
   status: string;
   connected_devices: number;
@@ -319,14 +326,28 @@ export type LiveMessage =
   | { type: 'status'; data: DeviceStatus }
   | { type: 'event'; data: FleetEvent }
   | { type: 'command'; data: Command }
-  | { type: 'device'; data: DeviceLiveUpdate };
+  | { type: 'device'; data: DeviceLiveUpdate }
+  /** created, edited, profile applied */
+  | { type: 'device_updated'; data: Device }
+  | { type: 'device_deleted'; data: { device_id: number } }
+  /** the client fell behind: refetch everything */
+  | { type: 'resync' };
 
+/** Error body: {"error": {code, message, details?}}; `message` is English for logs and never shown. */
+export interface ApiErrorBody {
+  error: { code: string; message: string; details?: Record<string, unknown> };
+}
+
+/** Closed time range [from, to). */
 export interface TimeRange {
   from: string;
   to: string;
 }
 
-export interface EventFilter extends TimeRange {
+/** Event list query: `to` is optional (the server defaults to now), so lists without it are open-ended. */
+export interface EventFilter {
+  from: string;
+  to?: string;
   device_id?: number;
   type?: EventType;
   unacknowledged?: boolean;

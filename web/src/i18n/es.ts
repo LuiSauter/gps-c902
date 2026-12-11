@@ -445,7 +445,7 @@ export const es = {
     serverPort: 'Puerto del servidor',
     errors: {
       speed: 'Debe ser un número entre 0 y 120.',
-      password: 'La contraseña del equipo tiene 6 dígitos.',
+      password: 'La contraseña del equipo tiene de 1 a 16 letras o números (sin espacios ni símbolos).',
       port: 'Puerto inválido (1-65535).',
       domain: 'Ingrese un dominio.',
     },
@@ -461,17 +461,27 @@ export const es = {
     denied: 'El permiso de notificaciones fue bloqueado. Habilítelo en la configuración del navegador.',
     iphone: 'En iPhone, primero agregue esta página a la pantalla de inicio (Compartir → Agregar a inicio) y ábrala desde allí.',
     error: 'No se pudo activar las notificaciones.',
+    disableError: 'No se pudo desactivar las notificaciones.',
   },
   errors: {
     generic: 'Ocurrió un error. Intente nuevamente.',
     network: 'No se pudo conectar con el servidor.',
+    invalid_request: 'La solicitud no es válida. Recargue la página e intente de nuevo.',
+    unauthorized: 'Su sesión expiró. Ingrese nuevamente.',
     forbidden: 'No tiene permiso para esta acción.',
-    notFound: 'No encontrado.',
-    speed_too_high: (limit?: number) =>
-      `El vehículo va demasiado rápido para cortar el motor${limit != null ? ` (máximo ${limit} km/h)` : ''}. Espere a que se detenga o reduzca la velocidad e intente de nuevo.`,
+    not_found: 'No encontrado.',
+    speed_too_high: (speed?: number, limit?: number) =>
+      speed != null && limit != null
+        ? `El vehículo va a ${Math.round(speed)} km/h y el máximo para cortar el motor es ${limit} km/h. Espere a que se detenga o reduzca la velocidad e intente de nuevo.`
+        : `El vehículo va demasiado rápido para cortar el motor${limit != null ? ` (máximo ${limit} km/h)` : ''}. Espere a que se detenga o reduzca la velocidad e intente de nuevo.`,
     confirmation_required: 'El corte de motor requiere confirmación.',
     imei_taken: 'Ya existe un vehículo con ese IMEI.',
     username_taken: 'Ese usuario ya existe.',
+    device_has_history:
+      'Este vehículo no se puede eliminar porque ya tiene posiciones registradas. Su historial se conserva para reportes y auditoría.',
+    cannot_delete_self: 'No puede eliminar su propio usuario.',
+    last_operator: 'Debe quedar al menos un usuario con rol operador.',
+    validation_failed: (field?: string) => (field ? `Dato inválido: ${field}.` : 'Hay datos inválidos. Revise el formulario.'),
     xlsx_mock: 'La exportación XLSX la genera el servidor; no está disponible en modo demostración.',
   },
 } as const;

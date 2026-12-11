@@ -2,13 +2,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { api } from '../api/client';
-import { keys, type EventListFilter } from '../api/keys';
-import { EVENT_TYPES, type EventType } from '../api/types';
+import { keys } from '../api/keys';
+import { EVENT_TYPES, type EventFilter, type EventType } from '../api/types';
 import { EventsTable } from '../components/EventsTable';
 import { DeviceSelect, RangeFields, presetRange, toIsoRange, type RangeInputs } from '../components/RangeFields';
 import { ErrorBox, Loading } from '../components/ui';
 import { es } from '../i18n/es';
-import { hoursAgo, rangeErrorMessage, toIsoSeconds, validateRange } from '../lib/time';
+import { hoursAgo, rangeErrorMessage, validateRange } from '../lib/time';
 
 export function EventsPage() {
   const [device, setDevice] = useState<number | undefined>();
@@ -20,8 +20,9 @@ export function EventsPage() {
   const [applied, setApplied] = useState<{ from: string; to: string } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const filter: EventListFilter = useMemo(() => {
-    const base = live || !applied ? { from: liveFrom, to: liveFrom, live: true } : { ...applied, live: false };
+  // live lists omit `to` (the server defaults to now), so they stay open-ended for live events and refetches
+  const filter: EventFilter = useMemo(() => {
+    const base = live || !applied ? { from: liveFrom } : applied;
     return {
       ...base,
       ...(device !== undefined ? { device_id: device } : {}),
@@ -32,8 +33,7 @@ export function EventsPage() {
 
   const events = useQuery({
     queryKey: keys.events(filter),
-    // live lists always ask up to "now" (also when refetching after a reconnect)
-    queryFn: () => api.events(filter.live ? { ...filter, to: toIsoSeconds(Date.now()) } : filter),
+    queryFn: () => api.events(filter),
   });
   const devices = useQuery({ queryKey: keys.devices, queryFn: api.devices });
   const geofences = useQuery({ queryKey: keys.geofences, queryFn: api.geofences });
@@ -42,7 +42,7 @@ export function EventsPage() {
     <div className="page">
       <div className="page-head">
         <h1>{es.events.title}</h1>
-        {filter.live && <span className="badge badge-ok">{es.events.live}</span>}
+        {filter.to === undefined && <span className="badge badge-ok">{es.events.live}</span>}
       </div>
       <form
         className="filters card"

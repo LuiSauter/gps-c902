@@ -62,7 +62,7 @@ export function Field({
   );
 }
 
-export function ErrorBox({ error, ctx }: { error: unknown; ctx?: { maxSpeedKmh?: number } }) {
+export function ErrorBox({ error, ctx }: { error: unknown; ctx?: { maxSpeedKmh?: number | undefined } }) {
   if (!error) return null;
   return (
     <div className="error-box" role="alert">

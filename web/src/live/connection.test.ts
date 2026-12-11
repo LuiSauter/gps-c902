@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LiveConnection, backoffDelay, type SocketLike } from './connection';
+import { LiveConnection, backoffDelay, parseLiveMessage, type SocketLike } from './connection';
 
 class FakeSocket implements SocketLike {
   onopen: (() => void) | null = null;
@@ -17,6 +17,15 @@ describe('backoffDelay', () => {
   it('doubles from 1 s and caps at 30 s', () => {
     expect([0, 1, 2, 3, 4, 5, 10].map((n) => backoffDelay(n, () => 0))).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000]);
     expect(backoffDelay(0, () => 0.999)).toBeLessThan(1500);
+  });
+});
+
+describe('parseLiveMessage', () => {
+  it('accepts device_updated, device_deleted and resync (which has no data)', () => {
+    expect(parseLiveMessage('{"type":"device_updated","data":{"id":1}}')).toEqual({ type: 'device_updated', data: { id: 1 } });
+    expect(parseLiveMessage('{"type":"device_deleted","data":{"device_id":3}}')).toEqual({ type: 'device_deleted', data: { device_id: 3 } });
+    expect(parseLiveMessage('{"type":"resync"}')).toEqual({ type: 'resync' });
+    expect(parseLiveMessage('{"type":"position"}')).toBeNull();
   });
 });
 

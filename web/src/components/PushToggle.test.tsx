@@ -63,4 +63,28 @@ describe('PushToggle', () => {
     expect(unsubscribe).not.toHaveBeenCalled();
     expect(screen.getByText(es.push.enabled)).toBeInTheDocument();
   });
+
+  it('explains that push is not configured when the server answers 404', async () => {
+    installPushApis(null);
+    setTransport(async () => new Response(JSON.stringify({ error: { code: 'not_found', message: 'push notifications (no VAPID keys configured) not found' } }), { status: 404 }));
+    renderWithProviders(<PushToggle />);
+    const button = await screen.findByRole('button', { name: es.push.enable });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(es.push.notConfigured);
+    expect(alert).not.toHaveTextContent('no VAPID keys configured');
+  });
+
+  it('turning push off still unsubscribes the browser when the server has push disabled (404)', async () => {
+    const unsubscribe = vi.fn(async () => true);
+    installPushApis({ endpoint: ENDPOINT, unsubscribe });
+    setTransport(async () => new Response(JSON.stringify({ error: { code: 'not_found', message: 'not found' } }), { status: 404 }));
+    renderWithProviders(<PushToggle />);
+    const button = await screen.findByRole('button', { name: es.push.disable });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    expect(await screen.findByText(es.push.disabled)).toBeInTheDocument();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
 });

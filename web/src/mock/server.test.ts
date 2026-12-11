@@ -206,6 +206,29 @@ describe('MockServer', () => {
     });
   });
 
+  it('answers geofence_visits rows with the rules fields (enter_time, exit_time, geofence_name)', async () => {
+    await login(server, 'admin', 'admin');
+    const fence = await server.handle({
+      method: 'POST',
+      url: '/api/geofences',
+      body: { name: 'Todo La Paz', kind: 'circle', coordinates: [], center: { lat: -16.5, lon: -68.13 }, radius_m: 100_000, color: '#ff0000', device_ids: [] },
+    });
+    expect(fence.status).toBe(201);
+    const res = await server.handle({ method: 'GET', url: '/api/reports/geofence_visits?from=2026-12-11T13:00:00Z&to=2026-12-11T15:00:00Z' });
+    expect(res.status).toBe(200);
+    const rows = res.body as Record<string, unknown>[];
+    const own = rows.filter((r) => r.geofence_id === (fence.body as Geofence).id);
+    expect(own.length).toBeGreaterThan(0);
+    for (const r of own) {
+      expect(Object.keys(r).sort()).toEqual(['device_id', 'duration_s', 'enter_time', 'exit_time', 'geofence_id', 'geofence_name']);
+      expect(r.geofence_name).toBe('Todo La Paz');
+      // Inside for the whole range: entry before the range and no exit yet (rules semantics).
+      expect(r.enter_time).toBeNull();
+      expect(r.exit_time).toBeNull();
+      expect(r.duration_s).toBeNull();
+    }
+  });
+
   it('names report downloads <kind>_<from date>_<to date>.csv', async () => {
     await login(server, 'admin', 'admin');
     const res = await server.handle({

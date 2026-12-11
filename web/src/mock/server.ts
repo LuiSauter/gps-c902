@@ -906,33 +906,36 @@ export class MockServer {
           const track = this.positionsFor(d, from, to);
           for (const g of this.db.geofences) {
             if (g.device_ids.length && !g.device_ids.includes(d.id)) continue;
+            // Same semantics as `geofence_visits` in crates/rules/src/reports.rs: a visit
+            // already open at the start of the range has no enter_time, one still open at
+            // its end has no exit_time, and duration_s needs both.
+            let inside = false;
             let enter: Position | null = null;
-            let last: Position | null = null;
-            for (const p of track) {
-              const inside = this.insideGeofence(g, p);
-              if (inside && !enter) enter = p;
-              if (!inside && enter) {
-                rows.push(this.visitRow(d.id, g, enter, p));
-                enter = null;
-              }
-              last = p;
-            }
-            if (enter && last) rows.push(this.visitRow(d.id, g, enter, last));
+            track.forEach((p, i) => {
+              const now = this.insideGeofence(g, p);
+              if (now && !inside) enter = i === 0 ? null : p;
+              if (!now && inside) rows.push(this.visitRow(d.id, g, enter, p));
+              inside = now;
+            });
+            if (inside) rows.push(this.visitRow(d.id, g, enter, null));
           }
         }
-        return rows.sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)));
+        return rows.sort(
+          (a, b) => Number(a.device_id) - Number(b.device_id) || String(a.enter_time ?? '').localeCompare(String(b.enter_time ?? '')),
+        );
       }
     }
   }
 
-  private visitRow(deviceId: number, g: Geofence, enter: Position, exit: Position): ReportRow {
+  /** A `GeofenceVisitRow` of crates/rules/src/reports.rs. */
+  private visitRow(deviceId: number, g: Geofence, enter: Position | null, exit: Position | null): ReportRow {
     return {
       device_id: deviceId,
       geofence_id: g.id,
-      geofence: g.name,
-      start_time: enter.device_time,
-      end_time: exit.device_time,
-      duration_s: Math.round((Date.parse(exit.device_time) - Date.parse(enter.device_time)) / 1000),
+      geofence_name: g.name,
+      enter_time: enter?.device_time ?? null,
+      exit_time: exit?.device_time ?? null,
+      duration_s: enter && exit ? Math.round((Date.parse(exit.device_time) - Date.parse(enter.device_time)) / 1000) : null,
     };
   }
 

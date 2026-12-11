@@ -1,7 +1,7 @@
 // Browser push (T7 client side): registers public/sw.js, subscribes with the server's VAPID
 // key and posts the subscription to /api/push/subscribe; turning it off sends
 // DELETE /api/push/subscribe {endpoint} and unsubscribes the browser.
-import { api } from '../api/client';
+import { ApiError, api } from '../api/client';
 import { MOCK } from '../api/runtime';
 import type { PushSubscriptionBody } from '../api/types';
 
@@ -56,10 +56,17 @@ export async function enablePush(): Promise<void> {
   await api.pushSubscribe(subscriptionBody(sub));
 }
 
-/** Removes the subscription on the server first, then in the browser (nothing changes if the server refuses). */
+/**
+ * Removes the subscription on the server first, then in the browser (nothing changes if the server refuses).
+ * A 404 means the server has push disabled (no VAPID keys): there is nothing to remove there.
+ */
 export async function disablePush(): Promise<void> {
   const sub = await currentSubscription();
   if (!sub) return;
-  await api.pushUnsubscribe({ endpoint: sub.endpoint });
+  try {
+    await api.pushUnsubscribe({ endpoint: sub.endpoint });
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 404)) throw e;
+  }
   await sub.unsubscribe();
 }

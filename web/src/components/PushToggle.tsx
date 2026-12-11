@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ApiError } from '../api/client';
 import { es } from '../i18n/es';
 import { errorMessage } from '../lib/errors';
 import { currentSubscription, disablePush, enablePush, isIos, pushSupport } from '../push/push';
@@ -28,6 +29,8 @@ export function PushToggle() {
       }
     } catch (e) {
       if (e instanceof Error && e.message === 'permission_denied') setError(es.push.denied);
+      // The server answers 404 on the push endpoints when it has no VAPID keys (docs/api.md).
+      else if (e instanceof ApiError && e.status === 404) setError(es.push.notConfigured);
       else setError(`${turningOff ? es.push.disableError : es.push.error} ${errorMessage(e)}`);
     } finally {
       setBusy(false);

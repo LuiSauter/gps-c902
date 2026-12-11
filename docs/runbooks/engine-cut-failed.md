@@ -21,4 +21,4 @@
 1. **Vehicle will not start after a restore:** send restore again (web, or SMS `RELAY,0#`). Still stuck: on site, pull the tracker's 2 A fuse; with 30/87a the relay releases and the pump gets power. Then fix the wiring.
 2. **Device offline with a cut pending:** decide whether the cut should still happen when it reconnects. The vehicle may be moving by then (the speed guard only checks the last fresh position). If in doubt, let it expire.
 3. **Acknowledged but no effect:** workshop visit: relay, fuel pump line, then repeat the cut test of [`../rollout.md`](../rollout.md) §2 steps 11–12.
-4. **Collect evidence** for every failure: command id, reply, time, speed, and `docker compose logs --since 1h fleet-server | grep <IMEI>`. The audit log records who sent it.
+4. **Collect evidence** for every failure: command id, reply, time, speed, and `journalctl -u fleet-server --since "1 hour ago" | grep <IMEI>`. The audit log records who sent it.

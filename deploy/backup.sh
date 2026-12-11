@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Daily PostgreSQL backup of the fleet database, with local rotation and an off-site copy.
 #
-#   deploy/backup.sh                      # normally run by fleet-backup.timer or cron
+#   sudo -u postgres /opt/fleet-server/scripts/backup.sh   # normally run by fleet-backup.timer or cron
+#
+# Runs as the `postgres` system user (peer authentication over the local socket, no password);
+# BACKUP_DIR must be writable by that user. Install: deploy/README.md §6.
 #
 # What it does:
 #   1. pg_dump -Fc of the live database into $BACKUP_DIR/daily/fleet-<UTC timestamp>.dump
@@ -16,7 +19,8 @@
 #   KEEP_DAILY            default 14
 #   KEEP_WEEKLY           default 8
 #   RCLONE_REMOTE         rclone destination, e.g. offsite:nextlog-fleet-backups (required
-#                         unless SKIP_OFFSITE=1). Configure it once with `rclone config`.
+#                         unless SKIP_OFFSITE=1). Configure it once as the same user:
+#                         sudo -u postgres rclone config
 #   RCLONE_PRUNE          1 (default): delete remote dumps older than the local retention
 #   SKIP_OFFSITE          1: local backup only (not recommended; logs a warning)
 #   LOG_FILE              default $BACKUP_DIR/backup.log
@@ -25,7 +29,7 @@
 
 set -euo pipefail
 
-# shellcheck source=lib.sh
+# shellcheck source=SCRIPTDIR/lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 
 BACKUP_DIR=${BACKUP_DIR:-/var/backups/fleet}
@@ -93,11 +97,11 @@ stamp=$(date -u +%Y%m%dT%H%M%SZ)
 daily="$BACKUP_DIR/daily/fleet-$stamp.dump"
 partial="$daily.partial"
 
-log "dumping database '$POSTGRES_DB' (mode $PG_MODE) to $daily"
-pg_exec pg_dump -U "$POSTGRES_USER" -Fc --no-password "$POSTGRES_DB" >"$partial"
+log "dumping database '$DB_NAME' as $(id -un) to $daily"
+pg_dump -Fc --no-password "$DB_NAME" >"$partial"
 
 [[ -s $partial ]] || die "dump is empty"
-pg_exec pg_restore --list <"$partial" >/dev/null || die "dump failed verification (pg_restore --list)"
+pg_restore --list "$partial" >/dev/null || die "dump failed verification (pg_restore --list)"
 mv -- "$partial" "$daily"
 partial=""
 log "dump ok: $(du -h "$daily" | cut -f1)"

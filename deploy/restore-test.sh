@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Proves the latest backup restores: restore it into a scratch database and run sanity counts.
 #
-#   deploy/restore-test.sh [dump-file]     # default: newest $BACKUP_DIR/daily/fleet-*.dump
+#   sudo -u postgres /opt/fleet-server/scripts/restore-test.sh [dump-file]
+#                                          # default: newest $BACKUP_DIR/daily/fleet-*.dump
+#
+# Runs as the `postgres` system user (it creates and drops the scratch database).
 #
 # Fails (non-zero exit) when:
 #   - there is no dump, or the newest one is older than $MAX_AGE_HOURS (backups stopped)
@@ -20,7 +23,7 @@
 
 set -euo pipefail
 
-# shellcheck source=lib.sh
+# shellcheck source=SCRIPTDIR/lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 
 BACKUP_DIR=${BACKUP_DIR:-/var/backups/fleet}
@@ -44,7 +47,7 @@ trap on_exit EXIT
 
 load_pg_settings
 valid_db_name "$SCRATCH_DB" || die "invalid SCRATCH_DB: $SCRATCH_DB"
-[[ $SCRATCH_DB != "$POSTGRES_DB" ]] || die "SCRATCH_DB must not be the live database ($POSTGRES_DB)"
+[[ $SCRATCH_DB != "$DB_NAME" ]] || die "SCRATCH_DB must not be the live database ($DB_NAME)"
 
 if [[ $# -ge 1 ]]; then
 	dump=$1
@@ -58,9 +61,9 @@ log "restore test of $dump into scratch database $SCRATCH_DB"
 
 if db_exists "$SCRATCH_DB"; then
 	log "dropping previous scratch database $SCRATCH_DB"
-	pg_exec dropdb -U "$POSTGRES_USER" "$SCRATCH_DB"
+	dropdb "$SCRATCH_DB"
 fi
-"$DEPLOY_DIR/restore.sh" --yes "$dump" "$SCRATCH_DB"
+"$(dirname -- "${BASH_SOURCE[0]}")/restore.sh" --yes "$dump" "$SCRATCH_DB"
 
 declare -A restored=() current=()
 while IFS='|' read -r table count; do
@@ -68,7 +71,7 @@ while IFS='|' read -r table count; do
 done < <(table_counts "$SCRATCH_DB")
 while IFS='|' read -r table count; do
 	[[ -n $table ]] && current[$table]=$count
-done < <(table_counts "$POSTGRES_DB")
+done < <(table_counts "$DB_NAME")
 
 ((${#restored[@]} > 0)) || die "restored database has no tables"
 
@@ -95,7 +98,7 @@ done
 if [[ $KEEP_SCRATCH == 1 ]]; then
 	log "KEEP_SCRATCH=1: scratch database $SCRATCH_DB kept"
 else
-	pg_exec dropdb -U "$POSTGRES_USER" "$SCRATCH_DB"
+	dropdb "$SCRATCH_DB"
 	log "scratch database $SCRATCH_DB dropped"
 fi
 log "RESTORE TEST OK: $dump"

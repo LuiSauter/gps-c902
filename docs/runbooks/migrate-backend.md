@@ -16,9 +16,9 @@ Devices point to `gps.nextlogsrl.com:5023`, never to an IP, so moving means **ch
 
 ## Actions
 
-1. **Tee mode (parallel run):** in `deploy/.env` set `FLEET_TEE_ADDR=<new-host>:5023`, then `docker compose up -d`. Our server keeps answering the devices and sending commands; the new backend receives a copy of every raw byte stream.
+1. **Tee mode (parallel run):** in `/etc/fleet-server/fleet-server.env` set `FLEET_TEE_ADDR=<new-host>:5023`, then `sudo systemctl restart fleet-server`. Our server keeps answering the devices and sending commands; the new backend receives a copy of every raw byte stream.
 2. **Compare for at least one working day:** positions per device, last positions, alarms, online devices (table in [`../../deploy/README.md`](../../deploy/README.md) §7).
-3. **Drill only:** write the result in the ODD log, comment `FLEET_TEE_ADDR` out, `docker compose up -d`. Stop here.
+3. **Drill only:** write the result in the ODD log, comment `FLEET_TEE_ADDR` out, `sudo systemctl restart fleet-server`. Stop here.
 4. **Switch:** point the DNS `A` record `gps.nextlogsrl.com` to the new IP. New connections go there within ≈5 min. Devices holding a long-lived connection move on their next reconnect; send a `reset` command from our web to the stragglers.
 5. **Watch** `connected_devices` on our `/api/health` fall to 0 while the new backend fills up. Keep our server running for history until all 100 moved.
 6. **Web address:** if the web moves too, ports 80/443 must be open on the new host; Caddy (or its equivalent) issues the certificate once DNS points there.

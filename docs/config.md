@@ -1,6 +1,7 @@
 # fleet-server: runtime contract
 
 This is the contract shared by `crates/server` and `deploy/`. Change it here first.
+On the office server the binary runs natively as the systemd service `fleet-server` and reads these variables from `/etc/fleet-server/fleet-server.env` (template `deploy/env.example`, install guide `deploy/README.md`).
 
 ## Binary and subcommands
 

@@ -51,17 +51,22 @@ In a vehicle the fuel pump line runs through relay contacts **30 and 87a** (norm
 
 Capture mode ACKs login and heartbeat and logs every frame as hex with a UTC timestamp. It needs no database. Only one program can own port 5023: stop `serve` first if it is running.
 
-With Docker on the office server:
+On the office server (binary installed per [`../deploy/README.md`](../deploy/README.md) §2.3, firewalld open for 5023/tcp per §2.6):
 
 ```bash
-cd /opt/gps-c902/deploy
-docker compose stop fleet-server            # only if the full server is running
-mkdir -p capture
-docker compose run --rm --no-deps --service-ports --user "$(id -u):$(id -g)" \
-  -v "$PWD/capture:/capture" fleet-server /app/fleet-server capture --out /capture/capture.log
+sudo systemctl stop fleet-server            # only if the full server is running
+sudo -u fleet /opt/fleet-server/fleet-server capture --out /var/lib/fleet-server/capture.log
+# Ctrl-C ends the session; then, if it was running before:
+sudo systemctl start fleet-server
 ```
 
-Without Docker (on the machine that receives the 5023 forward):
+Copy the capture to your user for §10 (it holds real IMEIs and positions; never commit it):
+
+```bash
+sudo install -m 600 -o "$USER" /var/lib/fleet-server/capture.log ~/capture.log
+```
+
+From a source checkout instead (any machine that receives the 5023 forward):
 
 ```bash
 cargo run --release -p server --bin fleet-server -- capture --out capture.log

@@ -1,0 +1,56 @@
+# systemd unit for fleet-server on the office server (AlmaLinux 9; also Debian/Ubuntu).
+# Install: deploy/README.md §2.4
+#   sudo install -m 644 deploy/fleet-server.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now fleet-server
+# Logs: journalctl -u fleet-server
+
+[Unit]
+Description=Fleet platform server (GT06 gateway, pipeline, API, web)
+Wants=network-online.target postgresql-17.service
+# postgresql-17: PGDG on AlmaLinux/RHEL. postgresql: Debian/Ubuntu. A missing unit is ignored.
+After=network-online.target postgresql-17.service postgresql.service
+
+[Service]
+Type=simple
+User=fleet
+Group=fleet
+WorkingDirectory=/opt/fleet-server
+# Variables from docs/config.md (template: deploy/env.example). Mode 0600, owner root:fleet;
+# systemd reads it as root before dropping to User=fleet.
+EnvironmentFile=/etc/fleet-server/fleet-server.env
+ExecStart=/opt/fleet-server/fleet-server serve
+# If PostgreSQL is not up yet, the server exits and is started again 2 s later.
+Restart=always
+RestartSec=2
+TimeoutStopSec=30
+LimitNOFILE=65536
+
+# /var/lib/fleet-server (owner fleet): captures and any other state. The only writable path.
+StateDirectory=fleet-server
+StateDirectoryMode=0750
+
+# Hardening: the server only needs its binary, the web files, the PostgreSQL socket and the network.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+# AF_UNIX: the PostgreSQL socket in /run/postgresql.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

@@ -1,14 +1,20 @@
-# Daily backup of the fleet database (deploy/backup.sh).
-# Install: see deploy/README.md "Backups". Adjust the paths if the repository is not in /opt/gps-c902.
+# Daily backup of the fleet database (deploy/backup.sh, installed in /opt/fleet-server/scripts).
+# Install: see deploy/README.md §6.
 [Unit]
 Description=Fleet platform: PostgreSQL backup with off-site copy
 Wants=network-online.target
-After=network-online.target docker.service
+# postgresql-17: PGDG on AlmaLinux/RHEL. postgresql: Debian/Ubuntu.
+After=network-online.target postgresql-17.service postgresql.service
 
 [Service]
 Type=oneshot
-# BACKUP_DIR, RCLONE_REMOTE, HEALTHCHECK_PING_URL, PG_MODE ... (see deploy/systemd/backup.conf.example)
+# Peer authentication over the local socket; rclone uses the postgres user's config.
+User=postgres
+Group=postgres
+# DB_NAME, BACKUP_DIR, RCLONE_REMOTE, HEALTHCHECK_PING_URL ... (see deploy/systemd/backup.conf.example)
 EnvironmentFile=/etc/fleet-server/backup.conf
-ExecStart=/opt/gps-c902/deploy/backup.sh
+ExecStart=/opt/fleet-server/scripts/backup.sh
 Nice=10
 IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true

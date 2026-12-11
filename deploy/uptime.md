@@ -32,8 +32,9 @@ When an alert arrives, follow the runbooks: [`office-internet-outage.md`](../doc
 
 ## 3. Inside monitoring (LAN only)
 
-- `GET /metrics` (Prometheus format: connected devices, packets/s, CRC errors, ACK latency) is blocked at Caddy for the internet. Read it on the server: `docker compose exec fleet-server curl -fsS http://127.0.0.1:8080/metrics` (native install: `curl -fsS http://127.0.0.1:8080/metrics`).
-- Container health: `docker compose ps` (the `fleet-server` healthcheck calls `/api/health` every 30 s).
+- `GET /metrics` (Prometheus format: connected devices, packets/s, CRC errors, ACK latency) is blocked at Caddy for the internet. Read it on the server: `curl -fsS http://127.0.0.1:8080/metrics`.
+- Service health: `systemctl is-active fleet-server caddy postgresql-17` (all `active`), `curl -fsS http://127.0.0.1:8080/api/health`. systemd restarts `fleet-server` 2 s after a crash; `systemctl status fleet-server` shows how often it restarted, `journalctl -u fleet-server -p warning --since today` the warnings and errors.
+- Backups: `systemctl list-timers 'fleet-*'` and `journalctl -u fleet-backup -n 20`.
 - Offline devices: the web app's device list and the `device_offline` events.
 
 ## 4. Power: UPS

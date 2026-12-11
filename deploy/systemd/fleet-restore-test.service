@@ -1,11 +1,17 @@
 # Weekly restore test of the newest backup into a scratch database (deploy/restore-test.sh).
+# Install: see deploy/README.md §6.
 [Unit]
 Description=Fleet platform: restore test of the newest backup
-After=docker.service
+After=postgresql-17.service postgresql.service
 
 [Service]
 Type=oneshot
+# Creates and drops the scratch database, so it runs as the PostgreSQL superuser account.
+User=postgres
+Group=postgres
 EnvironmentFile=/etc/fleet-server/backup.conf
-ExecStart=/opt/gps-c902/deploy/restore-test.sh
+ExecStart=/opt/fleet-server/scripts/restore-test.sh
 Nice=10
 IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true

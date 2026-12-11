@@ -22,7 +22,7 @@ Each milestone ends with something usable on the real fleet. Sizes are relative 
 
 | ID | Decision | Answer |
 |----|----------|--------|
-| D1 | Server and domain | Office server with a **static** public IP; `gps.nextlogsrl.com` (DNS record still to be created) |
+| D1 | Server and domain | Office server (AlmaLinux 9, native systemd install) with a **static** public IP; `gps.nextlogsrl.com` (DNS record still to be created) |
 | D2 | Who uses it | **Own fleet only.** Single company, no multi-tenant model |
 | D3 | Web frontend | **React + TypeScript** (Vite) + MapLibre GL, served by the Rust server |
 | D4 | Mobile | **Web only.** Responsive layout, so it also works on a phone browser. No native app |
@@ -90,9 +90,9 @@ Modules talk through in-process `tokio` channels. If we ever need to split the b
 | Web push | `web-push` crate (VAPID) |
 | Auth | Session cookies, `argon2` password hashes |
 | Observability | `tracing` logs, a `/metrics` endpoint (Prometheus format) |
-| Testing | `cargo test`, `proptest`, `cargo-fuzz`, `testcontainers` (PostgreSQL), device simulator |
+| Testing | `cargo test`, `proptest`, `cargo-fuzz`, a local PostgreSQL server for integration tests (`FLEET_TEST_DATABASE_URL`), device simulator |
 | Frontend | React + TypeScript + Vite + MapLibre GL, TanStack Query |
-| Deploy | Docker Compose on the office server: `postgres`, `fleet-server`, `caddy` |
+| Deploy | Native install on the office Linux server: systemd service, PostgreSQL, Caddy |
 
 ## 6. Repository layout
 
@@ -107,7 +107,7 @@ crates/
   simulator/               emulates C902 devices (tests, load, demos without a vehicle)
 migrations/                sqlx migrations
 web/                       React + TypeScript app
-deploy/                    docker-compose.yml, Caddyfile, backup scripts
+deploy/                    systemd units, Caddyfile, env template, backup scripts, install guide
 docs/                      plan, device reference, runbooks
 ```
 
@@ -337,7 +337,7 @@ Every device feature maps to at least one task.
 |-------|------|
 | Unit | `gt06` fixtures (vendor examples plus real traffic), rules, command builders |
 | Property / fuzz | `proptest` round-trips, `cargo-fuzz` on the decoder |
-| Integration | `fleet-server` against real PostgreSQL (testcontainers) and the simulator |
+| Integration | `fleet-server` against a local PostgreSQL server (one scratch database per test, `FLEET_TEST_DATABASE_URL`) and the simulator |
 | End-to-end | Simulator trip → live map → alarm → push notification |
 | Field | The T1 script, repeated on every firmware change |
 

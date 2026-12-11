@@ -1,6 +1,7 @@
 # Caddy in front of fleet-server: automatic HTTPS for gps.nextlogsrl.com.
-# Docker: CADDY_UPSTREAM=fleet-server:8080 (set in docker-compose.yml).
-# Native install: CADDY_UPSTREAM=127.0.0.1:8080 (see deploy/native/README.md).
+# Install as /etc/caddy/Caddyfile (deploy/README.md §2.5). fleet-server listens on 127.0.0.1:8080.
+# Optional overrides via `sudo systemctl edit caddy`: Environment=ACME_EMAIL=... / CADDY_UPSTREAM=...
+# SELinux: needs `setsebool -P httpd_can_network_connect 1` to reach the upstream.
 # Port 5023 (devices) does NOT go through Caddy.
 
 {
@@ -32,11 +33,12 @@ gps.nextlogsrl.com {
 	respond @metrics 404
 
 	# WebSocket upgrades (GET /api/ws) are proxied automatically.
-	reverse_proxy {$CADDY_UPSTREAM:fleet-server:8080} {
+	reverse_proxy {$CADDY_UPSTREAM:127.0.0.1:8080} {
 		# Keep WebSocket clients connected across a Caddy config reload.
 		stream_close_delay 5m
 	}
 
+	# Access log to the journal: journalctl -u caddy
 	log {
 		output stdout
 		format console

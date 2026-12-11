@@ -1,5 +1,4 @@
-// The single API client for docs/api.md. In mock mode the transport is replaced by
-// the in-browser fake server (src/mock), so this module is exercised either way.
+// The single API client for docs/api.md. Tests replace the transport with `setTransport`.
 import type {
   Command,
   CommandRequest,
@@ -153,7 +152,7 @@ export interface ReportQuery extends TimeRange {
 
 export const api = {
   // auth
-  login: (username: string, password: string) => request<User>('POST', '/api/auth/login', { body: { username, password } }),
+  login: (email: string, password: string) => request<User>('POST', '/api/auth/login', { body: { email, password } }),
   logout: () => request<void>('POST', '/api/auth/logout'),
   me: () => request<User>('GET', '/api/auth/me'),
 
@@ -192,7 +191,7 @@ export const api = {
     apiUrl(`/api/reports/${kind}`, { from: q.from, to: q.to, device_id: q.device_id, format }),
   report: (kind: ReportKind, q: ReportQuery) =>
     request<ReportRow[]>('GET', `/api/reports/${kind}`, { query: { from: q.from, to: q.to, device_id: q.device_id, format: 'json' } }),
-  /** Downloads a CSV/XLSX report through the transport (cookies, error parsing, mock mode). */
+  /** Downloads a CSV/XLSX report through the transport (cookies, error parsing). */
   downloadReport: async (kind: ReportKind, q: ReportQuery, format: Exclude<ReportFormat, 'json'>) => {
     const res = await send('GET', `/api/reports/${kind}`, {
       query: { from: q.from, to: q.to, device_id: q.device_id, format },
@@ -207,7 +206,7 @@ export const api = {
 
   // users
   users: () => request<User[]>('GET', '/api/users'),
-  createUser: (body: { username: string; password: string; role: Role }) => request<User>('POST', '/api/users', { body }),
+  createUser: (body: { email: string; password: string; role: Role }) => request<User>('POST', '/api/users', { body }),
   updateUser: (id: number, body: { password?: string; role?: Role }) => request<User>('PATCH', `/api/users/${id}`, { body }),
   deleteUser: (id: number) => request<void>('DELETE', `/api/users/${id}`),
 

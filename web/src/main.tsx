@@ -16,21 +16,12 @@ const queryClient = new QueryClient({
   },
 });
 
-async function bootstrap() {
-  // inlined (not MOCK from runtime.ts) so production builds drop the mock chunk entirely
-  if (import.meta.env.VITE_MOCK === '1' || import.meta.env.MODE === 'mock') {
-    const { installMock } = await import('./mock/install');
-    installMock();
-  }
-  createRoot(document.getElementById('root')!).render(
-    <StrictMode>
-      <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <App />
-        </BrowserRouter>
-      </QueryClientProvider>
-    </StrictMode>,
-  );
-}
-
-void bootstrap();
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    </QueryClientProvider>
+  </StrictMode>,
+);

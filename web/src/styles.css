@@ -228,13 +228,6 @@ label > span {
 .live-closed {
   background: #ef4444;
 }
-.mock-banner {
-  background: #fef3c7;
-  color: #92400e;
-  text-align: center;
-  font-size: 0.85rem;
-  padding: 0.2rem;
-}
 .main {
   flex: 1;
   min-height: 0;

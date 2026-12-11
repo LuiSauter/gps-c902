@@ -5,6 +5,7 @@ import { resetClient, setTransport } from '../api/client';
 import { es } from '../i18n/es';
 import { renderWithProviders } from '../test/render';
 import { PushToggle } from './PushToggle';
+import { recordFetch } from '../test/transport';
 
 const ENDPOINT = 'https://push.example/sub/abc';
 
@@ -34,15 +35,15 @@ describe('PushToggle', () => {
   it('turning push off sends DELETE /api/push/subscribe {endpoint} and unsubscribes the browser', async () => {
     const unsubscribe = vi.fn(async () => true);
     installPushApis({ endpoint: ENDPOINT, unsubscribe });
-    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
-    setTransport(fetchMock);
+    const fetchStub = recordFetch(async () => new Response(null, { status: 204 }));
+    setTransport(fetchStub.fetch);
     renderWithProviders(<PushToggle />);
     const button = await screen.findByRole('button', { name: es.push.disable });
     await waitFor(() => expect(button).toBeEnabled());
     await userEvent.click(button);
     expect(await screen.findByText(es.push.disabled)).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(fetchStub.calls).toHaveLength(1);
+    const { url, init } = fetchStub.calls[0]!;
     expect(url).toBe('/api/push/subscribe');
     expect(init.method).toBe('DELETE');
     expect(JSON.parse(String(init.body))).toEqual({ endpoint: ENDPOINT });

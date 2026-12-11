@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, api, loginRedirectUrl, request, resetClient, setTransport, setUnauthorizedHandler } from './client';
+import { bodyOf, recordFetch } from '../test/transport';
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -12,14 +13,14 @@ afterEach(() => resetClient());
 
 describe('api client', () => {
   it('sends cookies, JSON body and builds query strings without undefined values', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse(202, { id: 9 }));
-    setTransport(fetchMock);
+    const fetchStub = recordFetch(async () => jsonResponse(202, { id: 9 }));
+    setTransport(fetchStub.fetch);
     await request('POST', '/api/devices/1/commands', {
       body: { type: 'engine_cut', params: { confirm: true } },
       query: { a: 'x y', b: undefined, c: 3 },
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(fetchStub.calls).toHaveLength(1);
+    const { url, init } = fetchStub.calls[0]!;
     expect(url).toBe('/api/devices/1/commands?a=x+y&c=3');
     expect(init.method).toBe('POST');
     expect(init.credentials).toBe('include');
@@ -48,17 +49,17 @@ describe('api client', () => {
   });
 
   it('omits "to" for open-ended event lists', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse(200, []));
-    setTransport(fetchMock);
+    const fetchStub = recordFetch(async () => jsonResponse(200, []));
+    setTransport(fetchStub.fetch);
     await api.events({ from: '2026-12-11T00:00:00Z', device_id: 2 });
-    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('/api/events?from=2026-12-11T00%3A00%3A00Z&device_id=2');
+    expect(fetchStub.calls[0]!.url).toBe('/api/events?from=2026-12-11T00%3A00%3A00Z&device_id=2');
   });
 
   it('unsubscribes push with DELETE /api/push/subscribe {endpoint}', async () => {
-    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
-    setTransport(fetchMock);
+    const fetchStub = recordFetch(async () => new Response(null, { status: 204 }));
+    setTransport(fetchStub.fetch);
     await api.pushUnsubscribe({ endpoint: 'https://push.example/abc' });
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const { url, init } = fetchStub.calls[0]!;
     expect(url).toBe('/api/push/subscribe');
     expect(init.method).toBe('DELETE');
     expect(JSON.parse(String(init.body))).toEqual({ endpoint: 'https://push.example/abc' });
@@ -98,11 +99,25 @@ describe('api client', () => {
     expect(err).toMatchObject({ status: 401, code: 'unauthorized' });
   });
 
+  it('logs in with {"email", "password"} and creates users with an email', async () => {
+    const fetchStub = recordFetch(async () => jsonResponse(200, { id: 1, email: 'ana@example.com', role: 'operator', created_at: '2026-12-01T00:00:00Z' }));
+    setTransport(fetchStub.fetch);
+    const user = await api.login('ana@example.com', 'clave-segura');
+    expect(user.email).toBe('ana@example.com');
+    await api.createUser({ email: 'beto@example.com', password: '12345678', role: 'viewer' });
+    expect(fetchStub.calls.map((c) => [c.init.method, c.url])).toEqual([
+      ['POST', '/api/auth/login'],
+      ['POST', '/api/users'],
+    ]);
+    expect(bodyOf(fetchStub.calls[0])).toEqual({ email: 'ana@example.com', password: 'clave-segura' });
+    expect(bodyOf(fetchStub.calls[1])).toEqual({ email: 'beto@example.com', password: '12345678', role: 'viewer' });
+  });
+
   it('does not redirect when the login itself answers 401', async () => {
     const onUnauthorized = vi.fn();
     setUnauthorizedHandler(onUnauthorized);
     setTransport(async () => jsonResponse(401, { error: { code: 'invalid_credentials', message: 'Bad' } }));
-    const err = await api.login('admin', 'nope').catch((e: unknown) => e);
+    const err = await api.login('admin@example.com', 'nope').catch((e: unknown) => e);
     expect(onUnauthorized).not.toHaveBeenCalled();
     expect(err).toMatchObject({ status: 401, code: 'invalid_credentials' });
   });

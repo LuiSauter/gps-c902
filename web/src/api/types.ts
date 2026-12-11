@@ -5,7 +5,7 @@ export type Role = 'viewer' | 'operator';
 
 export interface User {
   id: number;
-  username: string;
+  email: string;
   role: Role;
   created_at: string;
 }

@@ -6,6 +6,7 @@ import { es } from '../i18n/es';
 import { makeCommand, makeDevice, makePosition } from '../test/fixtures';
 import { renderWithProviders } from '../test/render';
 import { EngineCutModal } from './EngineCutModal';
+import { recordFetch } from '../test/transport';
 
 afterEach(() => resetClient());
 
@@ -21,8 +22,8 @@ function json(status: number, body: unknown) {
 
 describe('EngineCutModal', () => {
   it('shows the current speed and cannot submit until the confirmation text matches', async () => {
-    const fetchMock = vi.fn(async () => json(202, makeCommand({ id: 10, type: 'engine_cut' })));
-    setTransport(fetchMock);
+    const fetchStub = recordFetch(async () => json(202, makeCommand({ id: 10, type: 'engine_cut' })));
+    setTransport(fetchStub.fetch);
     renderWithProviders(<EngineCutModal device={device} onClose={() => {}} />);
     expect(screen.getByText(es.commands.cutSpeed('37 km/h'))).toBeInTheDocument();
     const submit = screen.getByRole('button', { name: es.commands.cutSubmit });
@@ -31,7 +32,7 @@ describe('EngineCutModal', () => {
     await userEvent.type(input, '2045-KT');
     expect(submit).toBeDisabled();
     await userEvent.click(submit);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchStub.calls).toHaveLength(0);
     await userEvent.clear(input);
     await userEvent.type(input, 'cortar');
     expect(submit).toBeEnabled();
@@ -41,14 +42,14 @@ describe('EngineCutModal', () => {
   });
 
   it('sends engine_cut with {"confirm": true} and closes on success', async () => {
-    const fetchMock = vi.fn(async () => json(202, makeCommand({ id: 10, type: 'engine_cut' })));
-    setTransport(fetchMock);
+    const fetchStub = recordFetch(async () => json(202, makeCommand({ id: 10, type: 'engine_cut' })));
+    setTransport(fetchStub.fetch);
     const onClose = vi.fn();
     renderWithProviders(<EngineCutModal device={device} onClose={onClose} />);
     await userEvent.type(screen.getByLabelText(es.commands.cutInputLabel), 'CORTAR');
     await userEvent.click(screen.getByRole('button', { name: es.commands.cutSubmit }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const { url, init } = fetchStub.calls[0]!;
     expect(url).toBe('/api/devices/4/commands');
     expect(init.method).toBe('POST');
     expect(JSON.parse(String(init.body))).toEqual({ type: 'engine_cut', params: { confirm: true } });

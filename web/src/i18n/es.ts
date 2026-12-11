@@ -31,7 +31,6 @@ export const es = {
     all: 'Todos',
     search: 'Buscar',
     confirmDelete: (name: string) => `¿Eliminar «${name}»? Esta acción no se puede deshacer.`,
-    mockBanner: 'Modo demostración: datos simulados, sin servidor.',
     readOnly: 'Solo lectura (rol visor)',
   },
   nav: {
@@ -54,12 +53,11 @@ export const es = {
   },
   login: {
     title: 'Ingresar',
-    username: 'Usuario',
+    email: 'Correo electrónico',
     password: 'Contraseña',
     submit: 'Ingresar',
-    invalid: 'Usuario o contraseña incorrectos.',
+    invalid: 'Correo o contraseña incorrectos.',
     rateLimited: 'Demasiados intentos. Espere un momento.',
-    mockHint: 'Demo: admin/admin (operador) o viewer/viewer (visor).',
   },
   roles: {
     viewer: 'Visor',
@@ -430,7 +428,7 @@ export const es = {
   users: {
     title: 'Usuarios',
     new: 'Nuevo usuario',
-    username: 'Usuario',
+    email: 'Correo electrónico',
     password: 'Contraseña',
     newPassword: 'Nueva contraseña (opcional)',
     role: 'Rol',
@@ -460,7 +458,6 @@ export const es = {
     enabled: 'Notificaciones activas en este navegador.',
     disabled: 'Notificaciones desactivadas.',
     unsupported: 'Este navegador no admite notificaciones push.',
-    mock: 'No disponible en modo demostración.',
     denied: 'El permiso de notificaciones fue bloqueado. Habilítelo en la configuración del navegador.',
     iphone: 'En iPhone, primero agregue esta página a la pantalla de inicio (Compartir → Agregar a inicio) y ábrala desde allí.',
     error: 'No se pudo activar las notificaciones.',
@@ -480,13 +477,12 @@ export const es = {
         : `El vehículo va demasiado rápido para cortar el motor${limit != null ? ` (máximo ${limit} km/h)` : ''}. Espere a que se detenga o reduzca la velocidad e intente de nuevo.`,
     confirmation_required: 'El corte de motor requiere confirmación.',
     imei_taken: 'Ya existe un vehículo con ese IMEI.',
-    username_taken: 'Ese usuario ya existe.',
+    email_taken: 'Ya existe un usuario con ese correo.',
     device_has_history:
       'Este vehículo no se puede eliminar porque ya tiene posiciones registradas. Su historial se conserva para reportes y auditoría.',
     cannot_delete_self: 'No puede eliminar su propio usuario.',
     last_operator: 'Debe quedar al menos un usuario con rol operador.',
     validation_failed: (field?: string) => (field ? `Dato inválido: ${field}.` : 'Hay datos inválidos. Revise el formulario.'),
-    xlsx_mock: 'La exportación XLSX la genera el servidor; no está disponible en modo demostración.',
   },
 } as const;
 

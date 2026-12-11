@@ -10,7 +10,7 @@ const KNOWN: Record<string, string> = {
   forbidden: es.errors.forbidden,
   not_found: es.errors.not_found,
   imei_taken: es.errors.imei_taken,
-  username_taken: es.errors.username_taken,
+  email_taken: es.errors.email_taken,
   device_has_history: es.errors.device_has_history,
   cannot_delete_self: es.errors.cannot_delete_self,
   last_operator: es.errors.last_operator,
@@ -19,9 +19,6 @@ const KNOWN: Record<string, string> = {
   range_too_long: es.time.rangeTooLong,
   rate_limited: es.login.rateLimited,
   network_error: es.errors.network,
-  // mock mode only (src/mock/server.ts)
-  xlsx_mock: es.errors.xlsx_mock,
-  push_unavailable: es.push.mock,
 };
 
 /** Spanish labels for `validation_failed` `details.field` (profile fields arrive as `profile.<name>`). */
@@ -32,7 +29,7 @@ const FIELDS: Record<string, string> = {
   sim_phone: es.vehicle.simPhone,
   operator: es.vehicle.operator,
   notes: es.vehicle.notes,
-  username: es.users.username,
+  email: es.users.email,
   password: es.users.password,
   role: es.users.role,
   color: es.geofences.color,

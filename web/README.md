@@ -9,36 +9,28 @@ in `src/i18n/es.ts`; times are shown in `America/La_Paz` as `dd/MM/yyyy HH:mm:ss
 | Command | What it does |
 |---------|--------------|
 | `npm install` | Install dependencies (Node ≥ 22.12) |
-| `npm run dev` | Dev server on :5173, proxies `/api` (HTTP and WebSocket) to `http://localhost:8080` |
-| `npm run dev:mock` | Dev server with the in-browser fake server (no backend needed) |
+| `npm run dev` | Dev server on :5173, proxies `/api` (HTTP and WebSocket) to `API_PROXY_TARGET` (default `http://localhost:8080`) |
 | `npm run build` | Type-check and build to `web/dist` (served by the Rust server with SPA fallback) |
 | `npm run typecheck` / `npm run lint` | `tsc -b` / ESLint |
 | `npm test -- --run` | Vitest + React Testing Library, single run |
 
-## Mock mode
-
-`npm run dev:mock` (or `VITE_MOCK=1 npm run dev`) replaces the HTTP transport and the
-`/api/ws` socket with `src/mock/` — an implementation of the whole contract with five
-vehicles moving around La Paz / El Alto, random alarms (including `sos` and `power_cut`),
-commands that go `pending → sent → acknowledged`, the `409 speed_too_high` engine-cut guard,
-trips/stops/reports and CSV export, the error codes and validation limits of the contract, and
-the live `device_updated` / `device_deleted` / `resync` messages (`resync` after a simulation
-gap, e.g. a throttled background tab). Logins: `admin/admin` (operator), `viewer/viewer` (viewer).
-State is kept in memory and resets on reload. XLSX export and browser push need the real server
-(the mock answers them with its own `xlsx_mock` / `push_unavailable` codes).
+The app always talks to the real server; there is no offline or sample-data mode. Tests use
+their own small fixtures and a recorded `fetch` stand-in (`src/test/transport.ts`).
 
 ## Environment
 
+Template: `env.example` in this folder (setup steps in the root [`README.md`](../README.md)).
+Only `VITE_*` variables reach the browser bundle, so they are public: never put a secret in one.
+
 | Variable | Effect |
 |----------|--------|
-| `VITE_MAPTILER_KEY` | Use the MapTiler *streets* style; without it the map uses OpenStreetMap raster tiles |
-| `VITE_MOCK=1` | Mock mode (same as `--mode mock`) |
+| `VITE_MAPTILER_KEY` | Optional. Use the MapTiler *streets* style; without it the map uses OpenStreetMap raster tiles |
+| `API_PROXY_TARGET` | `npm run dev` only: where `/api` and `/api/ws` are proxied. Read in `vite.config.ts`, never bundled |
 
 ## Layout
 
 - `src/api/` — typed models (`types.ts`), the single API client (`client.ts`), query keys.
 - `src/live/` — WebSocket connection with backoff, cache reducer for live messages, alerts.
-- `src/mock/` — fake server for mock mode.
 - `src/lib/` — pure helpers: time, profile validation, CSV import, geofence geometry, and
   `errors.ts`, which turns API error codes into Spanish (the server `message` is never shown).
 - `src/pages/`, `src/components/`, `src/map/` — UI.

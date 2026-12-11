@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../api/client';
 import { keys } from '../api/keys';
-import { MOCK } from '../api/runtime';
 import { es } from '../i18n/es';
 import { errorMessage } from '../lib/errors';
 
@@ -13,13 +12,13 @@ function safeNext(next: string | null): string {
 }
 
 export function LoginPage() {
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const qc = useQueryClient();
   const login = useMutation({
-    mutationFn: () => api.login(username.trim(), password),
+    mutationFn: () => api.login(email.trim(), password),
     onSuccess: (user) => {
       qc.setQueryData(keys.me, user);
       navigate(safeNext(params.get('next')), { replace: true });
@@ -41,8 +40,16 @@ export function LoginPage() {
         <h1>{es.app.title}</h1>
         <h2>{es.login.title}</h2>
         <label>
-          <span>{es.login.username}</span>
-          <input autoComplete="username" autoCapitalize="none" value={username} onChange={(ev) => setUsername(ev.target.value)} required />
+          <span>{es.login.email}</span>
+          <input
+            type="email"
+            autoComplete="username"
+            autoCapitalize="none"
+            inputMode="email"
+            value={email}
+            onChange={(ev) => setEmail(ev.target.value)}
+            required
+          />
         </label>
         <label>
           <span>{es.login.password}</span>
@@ -62,7 +69,6 @@ export function LoginPage() {
         <button type="submit" className="btn-primary" disabled={login.isPending}>
           {es.login.submit}
         </button>
-        {MOCK && <p className="field-hint">{es.login.mockHint}</p>}
       </form>
     </div>
   );

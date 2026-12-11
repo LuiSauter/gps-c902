@@ -40,7 +40,6 @@ export function PushToggle() {
   return (
     <section className="card">
       <h3>{es.push.title}</h3>
-      {support === 'mock' && <p className="muted">{es.push.mock}</p>}
       {support === 'unsupported' && <p className="muted">{es.push.unsupported}</p>}
       {support === 'ok' && (
         <>

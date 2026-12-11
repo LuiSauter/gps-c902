@@ -93,5 +93,5 @@ export function makeCommand(over: Partial<Command> = {}): Command {
   };
 }
 
-export const operatorUser: User = { id: 1, username: 'admin', role: 'operator', created_at: '2026-12-01T00:00:00Z' };
-export const viewerUser: User = { id: 2, username: 'viewer', role: 'viewer', created_at: '2026-12-01T00:00:00Z' };
+export const operatorUser: User = { id: 1, email: 'admin@example.com', role: 'operator', created_at: '2026-12-01T00:00:00Z' };
+export const viewerUser: User = { id: 2, email: 'viewer@example.com', role: 'viewer', created_at: '2026-12-01T00:00:00Z' };

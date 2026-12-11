@@ -15,7 +15,7 @@ describe('errorMessage', () => {
       [403, 'forbidden', es.errors.forbidden],
       [404, 'not_found', es.errors.not_found],
       [409, 'imei_taken', es.errors.imei_taken],
-      [409, 'username_taken', es.errors.username_taken],
+      [409, 'email_taken', es.errors.email_taken],
       [409, 'device_has_history', es.errors.device_has_history],
       [409, 'cannot_delete_self', es.errors.cannot_delete_self],
       [409, 'last_operator', es.errors.last_operator],
@@ -36,6 +36,7 @@ describe('errorMessage', () => {
     expect(errorMessage(err(422, 'validation_failed', { field: 'command_password' }))).toBe(
       es.errors.validation_failed(es.settings.commandPassword),
     );
+    expect(errorMessage(err(422, 'validation_failed', { field: 'email' }))).toBe(es.errors.validation_failed(es.users.email));
     expect(errorMessage(err(422, 'validation_failed'))).toBe(es.errors.validation_failed());
   });
 

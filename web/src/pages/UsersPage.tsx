@@ -27,11 +27,11 @@ function UserRow({ user, self }: { user: User; self: boolean }) {
   return (
     <tr>
       <td>
-        {user.username} {self && <span className="muted">{es.users.you}</span>}
+        {user.email} {self && <span className="muted">{es.users.you}</span>}
       </td>
       <td>
         <select
-          aria-label={`${es.users.role} ${user.username}`}
+          aria-label={`${es.users.role} ${user.email}`}
           value={user.role}
           disabled={self || update.isPending}
           onChange={(ev) => update.mutate({ role: ev.target.value as Role })}
@@ -52,7 +52,7 @@ function UserRow({ user, self }: { user: User; self: boolean }) {
           <input
             type="password"
             autoComplete="new-password"
-            aria-label={`${es.users.newPassword} ${user.username}`}
+            aria-label={`${es.users.newPassword} ${user.email}`}
             placeholder={es.users.newPassword}
             value={password}
             onChange={(ev) => setPassword(ev.target.value)}
@@ -69,7 +69,7 @@ function UserRow({ user, self }: { user: User; self: boolean }) {
           <button
             type="button"
             className="btn-small btn-danger"
-            onClick={() => window.confirm(es.app.confirmDelete(user.username)) && remove.mutate()}
+            onClick={() => window.confirm(es.app.confirmDelete(user.email)) && remove.mutate()}
           >
             {es.app.delete}
           </button>
@@ -83,13 +83,13 @@ export function UsersPage() {
   const { user: me } = useAuth();
   const qc = useQueryClient();
   const users = useQuery({ queryKey: keys.users, queryFn: api.users });
-  const [form, setForm] = useState({ username: '', password: '', role: 'viewer' as Role });
+  const [form, setForm] = useState({ email: '', password: '', role: 'viewer' as Role });
   const [touched, setTouched] = useState(false);
   const pwError = form.password.length < MIN_PASSWORD ? es.users.passwordMin : undefined;
   const create = useMutation({
-    mutationFn: () => api.createUser({ ...form, username: form.username.trim() }),
+    mutationFn: () => api.createUser({ ...form, email: form.email.trim() }),
     onSuccess: () => {
-      setForm({ username: '', password: '', role: 'viewer' });
+      setForm({ email: '', password: '', role: 'viewer' });
       setTouched(false);
       void qc.invalidateQueries({ queryKey: keys.users });
     },
@@ -102,12 +102,21 @@ export function UsersPage() {
         onSubmit={(ev) => {
           ev.preventDefault();
           setTouched(true);
-          if (form.username.trim() && !pwError) create.mutate();
+          if (form.email.trim() && !pwError) create.mutate();
         }}
       >
         <h3>{es.users.new}</h3>
-        <Field label={es.users.username}>
-          {(id) => <input id={id} autoComplete="off" value={form.username} onChange={(ev) => setForm({ ...form, username: ev.target.value })} />}
+        <Field label={es.users.email}>
+          {(id) => (
+            <input
+              id={id}
+              type="email"
+              autoComplete="off"
+              autoCapitalize="none"
+              value={form.email}
+              onChange={(ev) => setForm({ ...form, email: ev.target.value })}
+            />
+          )}
         </Field>
         <Field label={es.users.password} error={touched ? pwError : undefined}>
           {(id) => (
@@ -134,7 +143,7 @@ export function UsersPage() {
           <table className="table">
             <thead>
               <tr>
-                <th>{es.users.username}</th>
+                <th>{es.users.email}</th>
                 <th>{es.users.role}</th>
                 <th>{es.users.created}</th>
                 <th>{es.users.password}</th>

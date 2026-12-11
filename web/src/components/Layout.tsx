@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { MOCK } from '../api/runtime';
 import { useAuth } from '../auth/auth';
 import { es } from '../i18n/es';
 import { useLive } from '../live/LiveProvider';
@@ -53,14 +52,13 @@ export function Layout() {
         <div className="topbar-right">
           <span className={`live-dot live-${state}`} title={liveLabel} aria-label={liveLabel} role="status" />
           <span className="user">
-            {user.username} · {es.roles[user.role]}
+            {user.email} · {es.roles[user.role]}
           </span>
           <button type="button" className="btn-link" onClick={() => void logout()}>
             {es.nav.logout}
           </button>
         </div>
       </header>
-      {MOCK && <div className="mock-banner">{es.app.mockBanner}</div>}
       <AlertBanner />
       <main className="main">
         <Outlet />

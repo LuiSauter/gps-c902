@@ -2,13 +2,11 @@
 // key and posts the subscription to /api/push/subscribe; turning it off sends
 // DELETE /api/push/subscribe {endpoint} and unsubscribes the browser.
 import { ApiError, api } from '../api/client';
-import { MOCK } from '../api/runtime';
 import type { PushSubscriptionBody } from '../api/types';
 
-export type PushSupport = 'ok' | 'mock' | 'unsupported';
+export type PushSupport = 'ok' | 'unsupported';
 
 export function pushSupport(): PushSupport {
-  if (MOCK) return 'mock';
   if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
     return 'unsupported';
   }

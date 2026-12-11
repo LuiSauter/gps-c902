@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::json;
 use store::{Role, StoreError, User};
 
-use crate::auth::{Operator, check_password, check_username, hash_password_blocking};
+use crate::auth::{Operator, check_email, check_password, hash_password_blocking};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ApiJson, Id};
 use crate::{AppState, audit};
@@ -41,7 +41,7 @@ pub(crate) async fn list(State(state): State<AppState>, _: Operator) -> ApiResul
 #[derive(Deserialize)]
 pub(crate) struct NewUserBody {
     #[serde(default)]
-    username: Option<String>,
+    email: Option<String>,
     #[serde(default)]
     password: Option<String>,
     #[serde(default)]
@@ -54,28 +54,27 @@ pub(crate) async fn create(
     op: Operator,
     ApiJson(body): ApiJson<NewUserBody>,
 ) -> ApiResult<(StatusCode, Json<User>)> {
-    let username = body.username.unwrap_or_default().trim().to_owned();
-    check_username(&username)?;
+    let email = check_email(body.email.as_deref().unwrap_or_default())?;
     let password = body.password.unwrap_or_default();
     check_password(&password)?;
     let role = parse_role(body.role.as_deref())?;
     let hash = hash_password_blocking(password).await?;
     let user = state
         .store
-        .create_user(&username, &hash, role)
+        .create_user(&email, &hash, role)
         .await
         .map_err(|e| match e {
             StoreError::Conflict { .. } => {
-                ApiError::conflict("username_taken", "this username already exists")
+                ApiError::conflict("email_taken", "a user with this e-mail already exists")
             }
             other => other.into(),
         })?;
     audit::record(
         &state.store,
-        Some(op.username()),
+        Some(op.email()),
         "user.create",
         Some(format!("user:{}", user.id)),
-        json!({"username": user.username, "role": user.role}),
+        json!({"email": user.email, "role": user.role}),
     )
     .await;
     Ok((StatusCode::CREATED, Json(user)))
@@ -129,10 +128,10 @@ pub(crate) async fn update(
     }
     audit::record(
         &state.store,
-        Some(op.username()),
+        Some(op.email()),
         "user.update",
         Some(format!("user:{id}")),
-        json!({"username": user.username, "role": user.role, "password_changed": hash.is_some()}),
+        json!({"email": user.email, "role": user.role, "password_changed": hash.is_some()}),
     )
     .await;
     Ok(Json(user))
@@ -163,10 +162,10 @@ pub(crate) async fn delete(
     }
     audit::record(
         &state.store,
-        Some(op.username()),
+        Some(op.email()),
         "user.delete",
         Some(format!("user:{id}")),
-        json!({"username": target.username}),
+        json!({"email": target.email}),
     )
     .await;
     Ok(StatusCode::NO_CONTENT)

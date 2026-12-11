@@ -47,8 +47,9 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
 pub use auth::{
-    AuthUser, LoginRateLimit, MIN_PASSWORD_LEN, Operator, PasswordHashError, SESSION_COOKIE,
-    SESSION_TTL, bootstrap_admin, check_password, check_username, hash_password, verify_password,
+    AuthUser, LoginRateLimit, MAX_EMAIL_LEN, MIN_PASSWORD_LEN, Operator, PasswordHashError,
+    SESSION_COOKIE, SESSION_TTL, bootstrap_admin, check_email, check_password, hash_password,
+    normalize_email, verify_password,
 };
 pub use bus::{CommandBus, GatewayStatus, NoGateway, NoopCommandBus};
 pub use commands::{
@@ -70,7 +71,7 @@ pub struct ApiConfig {
     pub secure_cookies: bool,
     /// `FLEET_WEB_DIR`: the built web app.
     pub web_dir: PathBuf,
-    /// Login attempts per IP + username (default 5 per minute).
+    /// Login attempts per IP + e-mail (default 5 per minute).
     pub login_rate_limit: LoginRateLimit,
     /// Pending commands expire after this (`FLEET_COMMAND_EXPIRY_HOURS`, 24 h).
     pub command_expiry: Duration,

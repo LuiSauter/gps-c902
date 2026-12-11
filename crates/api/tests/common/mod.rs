@@ -25,6 +25,10 @@ use tower::ServiceExt;
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
 pub const PASSWORD: &str = "correct horse battery";
+/// E-mail of the user created by [`TestApp::operator`].
+pub const OPERATOR_EMAIL: &str = "admin@example.com";
+/// E-mail of the user created by [`TestApp::viewer`].
+pub const VIEWER_EMAIL: &str = "viewer@example.com";
 
 /// Records every command handed to the bus.
 #[derive(Default)]
@@ -230,27 +234,24 @@ impl TestApp {
         &self.db.store
     }
 
-    pub async fn user(&self, username: &str, role: Role) -> User {
+    pub async fn user(&self, email: &str, role: Role) -> User {
         let hash = api::hash_password(PASSWORD).unwrap();
-        self.store()
-            .create_user(username, &hash, role)
-            .await
-            .unwrap()
+        self.store().create_user(email, &hash, role).await.unwrap()
     }
 
     /// Creates a user and logs in; returns the `Cookie` header value.
-    pub async fn login_as(&self, username: &str, role: Role) -> String {
-        self.user(username, role).await;
-        self.login(username, PASSWORD).await
+    pub async fn login_as(&self, email: &str, role: Role) -> String {
+        self.user(email, role).await;
+        self.login(email, PASSWORD).await
     }
 
-    pub async fn login(&self, username: &str, password: &str) -> String {
+    pub async fn login(&self, email: &str, password: &str) -> String {
         let res = self
             .call(
                 Method::POST,
                 "/api/auth/login",
                 None,
-                Some(serde_json::json!({"username": username, "password": password})),
+                Some(serde_json::json!({"email": email, "password": password})),
             )
             .await;
         assert_eq!(res.status, StatusCode::OK, "login: {}", res.text());
@@ -258,11 +259,11 @@ impl TestApp {
     }
 
     pub async fn operator(&self) -> String {
-        self.login_as("admin", Role::Operator).await
+        self.login_as(OPERATOR_EMAIL, Role::Operator).await
     }
 
     pub async fn viewer(&self) -> String {
-        self.login_as("viewer", Role::Viewer).await
+        self.login_as(VIEWER_EMAIL, Role::Viewer).await
     }
 
     pub async fn call(

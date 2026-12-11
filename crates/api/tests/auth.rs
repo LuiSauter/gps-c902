@@ -3,7 +3,7 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
-use common::{PASSWORD, TestApp, cookie_pair};
+use common::{OPERATOR_EMAIL, PASSWORD, TestApp, cookie_pair};
 use serde_json::json;
 use store::Role;
 
@@ -79,7 +79,7 @@ fn protected_routes() -> Vec<(Method, &'static str, Option<serde_json::Value>)> 
         (
             Method::POST,
             "/api/users",
-            Some(json!({"username": "nuevo", "password": "12345678", "role": "viewer"})),
+            Some(json!({"email": "nuevo@example.com", "password": "12345678", "role": "viewer"})),
         ),
         (
             Method::PATCH,
@@ -137,20 +137,21 @@ async fn health_needs_no_session_and_counts_connected_devices() {
 #[tokio::test]
 async fn login_sets_the_session_cookie_and_me_works() {
     let app = TestApp::new().await;
-    let user = app.user("admin", Role::Operator).await;
+    let user = app.user("admin@example.com", Role::Operator).await;
 
+    // The e-mail is matched without regard to case or surrounding spaces.
     let res = app
         .call(
             Method::POST,
             "/api/auth/login",
             None,
-            Some(json!({"username": "admin", "password": PASSWORD})),
+            Some(json!({"email": " Admin@Example.COM ", "password": PASSWORD})),
         )
         .await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.text());
     assert_eq!(
         res.json(),
-        json!({"id": user.id, "username": "admin", "role": "operator",
+        json!({"id": user.id, "email": "admin@example.com", "role": "operator",
                "created_at": user.created_at.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)})
     );
     let set_cookie = res.header("set-cookie");
@@ -180,7 +181,7 @@ async fn login_sets_the_session_cookie_and_me_works() {
     let cookie = cookie_pair(&res.headers);
     let me = app.get("/api/auth/me", &cookie).await;
     assert_eq!(me.status, StatusCode::OK);
-    assert_eq!(me.json()["username"], "admin");
+    assert_eq!(me.json()["email"], "admin@example.com");
     assert_eq!(me.header("cache-control"), "no-store");
     assert!(app.audit_actions().await.contains(&"auth.login".to_owned()));
 
@@ -221,38 +222,48 @@ async fn sessions_slide_their_expiry() {
 #[tokio::test]
 async fn wrong_password_is_401_and_repeated_attempts_are_rate_limited() {
     let app = TestApp::new().await;
-    app.user("admin", Role::Operator).await;
-    app.user("otro", Role::Viewer).await;
-    let attempt = |username: &'static str, password: &'static str| {
+    app.user("admin@example.com", Role::Operator).await;
+    app.user("otro@example.com", Role::Viewer).await;
+    let attempt = |email: &'static str, password: &'static str| {
         let app = &app;
         async move {
             app.call(
                 Method::POST,
                 "/api/auth/login",
                 None,
-                Some(json!({"username": username, "password": password})),
+                Some(json!({"email": email, "password": password})),
             )
             .await
         }
     };
 
-    for _ in 0..5 {
-        attempt("admin", "wrong password")
-            .await
-            .assert_error(StatusCode::UNAUTHORIZED, "invalid_credentials");
+    // Attempts count per IP + lower-cased e-mail, whatever the letter case.
+    for email in [
+        "admin@example.com",
+        "ADMIN@example.com",
+        "Admin@Example.com",
+        "admin@EXAMPLE.com",
+        "admin@example.com",
+    ] {
+        let res = attempt(email, "wrong password").await;
+        res.assert_error(StatusCode::UNAUTHORIZED, "invalid_credentials");
+        assert!(res.header("set-cookie").is_empty());
     }
     // Unknown users get the same answer.
-    attempt("nadie", "whatever")
+    attempt("nadie@example.com", "whatever")
         .await
         .assert_error(StatusCode::UNAUTHORIZED, "invalid_credentials");
 
-    let limited = attempt("admin", PASSWORD).await;
+    let limited = attempt("admin@example.com", PASSWORD).await;
     limited.assert_error(StatusCode::TOO_MANY_REQUESTS, "rate_limited");
     assert!(limited.header("retry-after").parse::<u64>().unwrap() >= 1);
     assert!(limited.header("set-cookie").is_empty(), "no session");
 
-    // The limit is per IP + username.
-    assert_eq!(attempt("otro", PASSWORD).await.status, StatusCode::OK);
+    // The limit is per IP + e-mail.
+    assert_eq!(
+        attempt("otro@example.com", PASSWORD).await.status,
+        StatusCode::OK
+    );
     let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
         .fetch_one(app.store().pool())
         .await
@@ -327,7 +338,7 @@ async fn viewers_get_403_on_every_write() {
         (
             Method::POST,
             "/api/users".to_owned(),
-            Some(json!({"username": "nuevo", "password": "12345678", "role": "operator"})),
+            Some(json!({"email": "nuevo@example.com", "password": "12345678", "role": "operator"})),
         ),
         (
             Method::PATCH,
@@ -391,24 +402,41 @@ async fn users_crud_and_the_last_operator_is_protected() {
     assert_eq!(users[0].role, Role::Operator, "still the operator");
 
     // Validation.
+    for bad in [
+        "",
+        "maria",
+        "maria@",
+        "@example.com",
+        "maria@example",
+        "maria lopez@example.com",
+        "maria@@example.com",
+    ] {
+        app.post(
+            "/api/users",
+            &op,
+            json!({"email": bad, "password": "12345678", "role": "viewer"}),
+        )
+        .await
+        .assert_validation("email");
+    }
     app.post(
         "/api/users",
         &op,
-        json!({"username": "x", "password": "12345678", "role": "viewer"}),
+        json!({"password": "12345678", "role": "viewer"}),
     )
     .await
-    .assert_validation("username");
+    .assert_validation("email");
     app.post(
         "/api/users",
         &op,
-        json!({"username": "maria", "password": "1234567", "role": "viewer"}),
+        json!({"email": "maria@example.com", "password": "1234567", "role": "viewer"}),
     )
     .await
     .assert_validation("password");
     app.post(
         "/api/users",
         &op,
-        json!({"username": "maria", "password": "12345678", "role": "admin"}),
+        json!({"email": "maria@example.com", "password": "12345678", "role": "admin"}),
     )
     .await
     .assert_validation("role");
@@ -422,23 +450,31 @@ async fn users_crud_and_the_last_operator_is_protected() {
         .post(
             "/api/users",
             &op,
-            json!({"username": "maria", "password": "12345678", "role": "operator"}),
+            json!({"email": " Maria@Example.com ", "password": "12345678", "role": "operator"}),
         )
         .await;
     assert_eq!(created.status, StatusCode::CREATED);
     let maria = created.json();
     assert_eq!(maria["role"], "operator");
+    assert_eq!(
+        maria["email"], "maria@example.com",
+        "trimmed and lower-cased"
+    );
     assert!(maria.get("password_hash").is_none());
-    app.post(
-        "/api/users",
-        &op,
-        json!({"username": "maria", "password": "12345678", "role": "viewer"}),
-    )
-    .await
-    .assert_error(StatusCode::CONFLICT, "username_taken");
+    assert!(maria.get("username").is_none());
+    for taken in ["maria@example.com", "MARIA@example.com"] {
+        app.post(
+            "/api/users",
+            &op,
+            json!({"email": taken, "password": "12345678", "role": "viewer"}),
+        )
+        .await
+        .assert_error(StatusCode::CONFLICT, "email_taken");
+    }
+    assert_eq!(app.store().count_users().await.unwrap(), 2);
 
     let maria_id = maria["id"].as_i64().unwrap();
-    let maria_cookie = app.login("maria", "12345678").await;
+    let maria_cookie = app.login("maria@example.com", "12345678").await;
     let patched = app
         .patch(
             &format!("/api/users/{maria_id}"),
@@ -452,7 +488,7 @@ async fn users_crud_and_the_last_operator_is_protected() {
     app.get("/api/auth/me", &maria_cookie)
         .await
         .assert_error(StatusCode::UNAUTHORIZED, "unauthorized");
-    app.login("maria", "nueva-clave-9").await;
+    app.login("maria@example.com", "nueva-clave-9").await;
 
     let list = app.get("/api/users", &op).await.json();
     assert_eq!(list.as_array().unwrap().len(), 2);
@@ -471,7 +507,7 @@ async fn users_crud_and_the_last_operator_is_protected() {
         .post(
             "/api/users",
             &op,
-            json!({"username": "pedro", "password": "12345678", "role": "operator"}),
+            json!({"email": "pedro@example.com", "password": "12345678", "role": "operator"}),
         )
         .await
         .json();
@@ -483,7 +519,7 @@ async fn users_crud_and_the_last_operator_is_protected() {
         )
         .await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.text());
-    let pedro = app.login("pedro", "12345678").await;
+    let pedro = app.login("pedro@example.com", "12345678").await;
     app.patch(
         &format!("/api/users/{}", second["id"]),
         &pedro,
@@ -501,24 +537,56 @@ async fn users_crud_and_the_last_operator_is_protected() {
             "{action} in {actions:?}"
         );
     }
+    let audit = app
+        .store()
+        .list_audit(
+            chrono::Utc::now() - chrono::Duration::hours(1),
+            chrono::Utc::now() + chrono::Duration::hours(1),
+            100,
+        )
+        .await
+        .unwrap();
+    let create = audit
+        .iter()
+        .find(|a| a.action == "user.create" && a.details["email"] == "maria@example.com")
+        .expect("creation audited with the e-mail");
+    assert_eq!(create.username.as_deref(), Some(OPERATOR_EMAIL));
+    assert_eq!(create.details["role"], "operator");
 }
 
 #[tokio::test]
-async fn bootstrap_admin_creates_the_first_operator_only_once() {
+async fn bootstrap_admin_creates_the_operator_when_its_email_is_missing() {
     let app = TestApp::new().await;
-    let created = api::bootstrap_admin(app.store(), "jefe", "clave-segura-1")
+    let created = api::bootstrap_admin(app.store(), "Jefe@Example.com", "clave-segura-1")
         .await
         .unwrap()
         .expect("created");
     assert_eq!(created.role, Role::Operator);
+    assert_eq!(created.email, "jefe@example.com");
+    // An existing e-mail (any letter case) is left alone: the password is not overwritten.
     assert!(
-        api::bootstrap_admin(app.store(), "otro", "clave-segura-2")
+        api::bootstrap_admin(app.store(), "JEFE@example.com", "clave-segura-2")
             .await
             .unwrap()
             .is_none()
     );
     assert_eq!(app.store().count_users().await.unwrap(), 1);
-    app.login("jefe", "clave-segura-1").await;
+    app.login("jefe@example.com", "clave-segura-1").await;
+    // Invalid values are refused and create nothing.
+    let err = api::bootstrap_admin(app.store(), "jefe", "clave-segura-1")
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "validation_failed");
+    let err = api::bootstrap_admin(app.store(), "otro@example.com", "corta")
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "validation_failed");
+    assert_eq!(app.store().count_users().await.unwrap(), 1);
+    assert!(
+        app.audit_actions()
+            .await
+            .contains(&"user.bootstrap".to_owned())
+    );
 }
 
 #[tokio::test]
@@ -570,7 +638,7 @@ async fn malformed_bodies_are_400_in_the_error_shape() {
             Method::POST,
             "/api/auth/login",
             None,
-            Some(json!({"username": 5})),
+            Some(json!({"email": 5, "password": "x"})),
         )
         .await;
     res.assert_error(StatusCode::BAD_REQUEST, "invalid_request");

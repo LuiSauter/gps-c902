@@ -5,22 +5,19 @@ use sqlx::Row;
 
 use crate::{Result, Role, Session, SessionWithUser, Store, User, UserCredentials};
 
-const USER_COLUMNS: &str = "id, username, role, created_at";
+const USER_COLUMNS: &str = "id, email, role, created_at";
 
 impl Store {
-    /// Creates a user. A taken username is [`crate::StoreError::Conflict`]
-    /// (`users_username_key`).
-    pub async fn create_user(
-        &self,
-        username: &str,
-        password_hash: &str,
-        role: Role,
-    ) -> Result<User> {
+    /// Creates a user. An e-mail that is already taken (in any letter case) is
+    /// [`crate::StoreError::Conflict`] (`users_email_key`); one without the basic
+    /// e-mail shape is [`crate::StoreError::Invalid`]. The API normalizes the address
+    /// before calling this.
+    pub async fn create_user(&self, email: &str, password_hash: &str, role: Role) -> Result<User> {
         let user = sqlx::query_as::<_, User>(&format!(
-            "INSERT INTO users (username, password_hash, role) VALUES ($1, $2, $3)
+            "INSERT INTO users (email, password_hash, role) VALUES ($1, $2, $3)
              RETURNING {USER_COLUMNS}"
         ))
-        .bind(username)
+        .bind(email)
         .bind(password_hash)
         .bind(role)
         .fetch_one(&self.pool)
@@ -37,28 +34,40 @@ impl Store {
         Ok(user)
     }
 
-    /// The user and its password hash, for login.
-    pub async fn user_credentials(&self, username: &str) -> Result<Option<UserCredentials>> {
-        let creds = sqlx::query_as::<_, UserCredentials>(&format!(
-            "SELECT {USER_COLUMNS}, password_hash FROM users WHERE username = $1"
+    /// The user with this e-mail, ignoring letter case.
+    pub async fn user_by_email(&self, email: &str) -> Result<Option<User>> {
+        let user = sqlx::query_as::<_, User>(&format!(
+            "SELECT {USER_COLUMNS} FROM users WHERE lower(email) = lower($1)"
         ))
-        .bind(username)
+        .bind(email)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(user)
+    }
+
+    /// The user and its password hash, for login. The e-mail is matched ignoring
+    /// letter case.
+    pub async fn user_credentials(&self, email: &str) -> Result<Option<UserCredentials>> {
+        let creds = sqlx::query_as::<_, UserCredentials>(&format!(
+            "SELECT {USER_COLUMNS}, password_hash FROM users WHERE lower(email) = lower($1)"
+        ))
+        .bind(email)
         .fetch_optional(&self.pool)
         .await?;
         Ok(creds)
     }
 
-    /// All users ordered by username.
+    /// All users ordered by e-mail.
     pub async fn list_users(&self) -> Result<Vec<User>> {
         let users = sqlx::query_as::<_, User>(&format!(
-            "SELECT {USER_COLUMNS} FROM users ORDER BY username"
+            "SELECT {USER_COLUMNS} FROM users ORDER BY lower(email), id"
         ))
         .fetch_all(&self.pool)
         .await?;
         Ok(users)
     }
 
-    /// Number of users (bootstrap of `FLEET_ADMIN_USERNAME`).
+    /// Number of users.
     pub async fn count_users(&self) -> Result<i64> {
         let n = sqlx::query_scalar("SELECT count(*) FROM users")
             .fetch_one(&self.pool)
@@ -133,7 +142,7 @@ impl Store {
              FROM users u
              WHERE s.token_hash = $1 AND s.expires_at > $2 AND u.id = s.user_id
              RETURNING s.id AS session_id, s.user_id, s.created_at AS session_created_at,
-                       s.expires_at, s.last_seen_at, u.username, u.role,
+                       s.expires_at, s.last_seen_at, u.email, u.role,
                        u.created_at AS user_created_at",
         )
         .bind(token_hash)

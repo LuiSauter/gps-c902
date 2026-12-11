@@ -9,7 +9,7 @@ pub type Result<T, E = StoreError> = std::result::Result<T, E>;
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     /// A unique constraint was violated (HTTP `409`). `constraint` names it,
-    /// for example `users_username_key` or `devices_imei_key`.
+    /// for example `users_email_key` or `devices_imei_key`.
     #[error("conflict on {constraint}")]
     Conflict { constraint: String },
     /// A check, not-null, foreign-key or format constraint rejected the data

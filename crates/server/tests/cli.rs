@@ -1,5 +1,5 @@
 //! The `fleet-server` binary: `capture`, `migrate`, `create-user`, `import-cells` (and the
-//! LBS fallback that uses the imported cells).
+//! LBS fallback that uses the imported cells), and the environment file it loads.
 
 mod common;
 
@@ -15,11 +15,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fleet-server");
 
-/// The binary with a clean `FLEET_*` environment plus `vars`.
+/// The binary with a clean `FLEET_*` / `ADMIN_*` environment plus `vars`.
 fn fleet(args: &[&str], vars: &[(&str, &str)]) -> Command {
     let mut cmd = Command::new(BIN);
     for (k, _) in std::env::vars() {
-        if k.starts_with("FLEET_") {
+        if k.starts_with("FLEET_") || k.starts_with("ADMIN_") {
             cmd.env_remove(k);
         }
     }
@@ -133,26 +133,60 @@ async fn migrate_and_create_user_read_the_environment_and_stdin() {
 
     let out = output(
         fleet(
-            &["create-user", "--username", "ana", "--role", "viewer"],
+            &[
+                "create-user",
+                "--email",
+                "Ana@Example.com",
+                "--role",
+                "viewer",
+            ],
             &vars,
         ),
         Some("una clave segura\n"),
     )
     .await;
     assert!(out.status.success(), "{}", text(&out.stderr));
-    assert_eq!(text(&out.stdout).trim(), "created user ana (viewer)");
+    assert_eq!(
+        text(&out.stdout).trim(),
+        "created user ana@example.com (viewer)"
+    );
     let store = db.store().await;
-    let creds = store.user_credentials("ana").await.unwrap().unwrap();
+    let creds = store
+        .user_credentials("ana@example.com")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(creds.user.email, "ana@example.com");
     assert_eq!(creds.user.role, store::Role::Viewer);
     assert!(api::verify_password(
         &creds.password_hash,
         "una clave segura"
     ));
 
-    // Same rules as the API: short passwords and taken usernames are refused.
+    // Same rules as the API: invalid e-mails, short passwords and taken e-mails are refused.
     let out = output(
         fleet(
-            &["create-user", "--username", "beto", "--role", "operator"],
+            &["create-user", "--email", "beto", "--role", "operator"],
+            &vars,
+        ),
+        Some("una clave segura\n"),
+    )
+    .await;
+    assert!(!out.status.success());
+    assert!(
+        text(&out.stderr).contains("e-mail"),
+        "{}",
+        text(&out.stderr)
+    );
+    let out = output(
+        fleet(
+            &[
+                "create-user",
+                "--email",
+                "beto@example.com",
+                "--role",
+                "operator",
+            ],
             &vars,
         ),
         Some("corta\n"),
@@ -166,7 +200,13 @@ async fn migrate_and_create_user_read_the_environment_and_stdin() {
     );
     let out = output(
         fleet(
-            &["create-user", "--username", "ana", "--role", "operator"],
+            &[
+                "create-user",
+                "--email",
+                "ANA@example.com",
+                "--role",
+                "operator",
+            ],
             &vars,
         ),
         Some("otra clave segura\n"),
@@ -174,12 +214,87 @@ async fn migrate_and_create_user_read_the_environment_and_stdin() {
     .await;
     assert!(!out.status.success());
     assert!(text(&out.stderr).contains("taken"), "{}", text(&out.stderr));
+    // The old flag is gone.
+    let out = output(
+        fleet(
+            &["create-user", "--username", "carla", "--role", "viewer"],
+            &vars,
+        ),
+        Some("una clave segura\n"),
+    )
+    .await;
+    assert!(!out.status.success());
     assert_eq!(store.count_users().await.unwrap(), 1);
 
     // Without a database URL every database subcommand fails with a clear message.
     let out = output(fleet(&["migrate"], &[]), None).await;
     assert!(!out.status.success());
     assert!(text(&out.stderr).contains("FLEET_DATABASE_URL is required"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_env_file_in_the_working_directory_is_loaded_without_overriding() {
+    let db = TestDb::new().await;
+    let dir = TempDir::new("fleet_envfile");
+    let file = dir.0.join(".env");
+    std::fs::write(
+        &file,
+        format!(
+            "# comments and blank lines are fine\n\nFLEET_DATABASE_URL={}\nFLEET_PUBLIC_URL=not-a-url\n",
+            db.url
+        ),
+    )
+    .unwrap();
+    let in_dir = |vars: &[(&str, &str)]| {
+        let mut cmd = fleet(&["migrate"], vars);
+        cmd.current_dir(&dir.0);
+        cmd
+    };
+
+    // Values come from the file when the environment does not set them.
+    let out = output(in_dir(&[]), None).await;
+    assert!(!out.status.success());
+    assert!(
+        text(&out.stderr).contains("FLEET_PUBLIC_URL must start with http"),
+        "{}",
+        text(&out.stderr)
+    );
+
+    // A variable already in the environment wins over the file.
+    let out = output(
+        in_dir(&[("FLEET_PUBLIC_URL", "http://localhost:8080")]),
+        None,
+    )
+    .await;
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout).trim(), "migrations applied");
+    let out = output(
+        in_dir(&[
+            ("FLEET_PUBLIC_URL", "http://localhost:8080"),
+            ("FLEET_DATABASE_URL", "postgres://nobody@127.0.0.1:1/none"),
+        ]),
+        None,
+    )
+    .await;
+    assert!(!out.status.success(), "the environment URL is used");
+
+    // Only the working directory is read, not its parents.
+    let child = TempDir(dir.0.join("sub"));
+    std::fs::create_dir_all(&child.0).unwrap();
+    let mut cmd = fleet(&["migrate"], &[]);
+    cmd.current_dir(&child.0);
+    let out = output(cmd, None).await;
+    assert!(
+        text(&out.stderr).contains("FLEET_DATABASE_URL is required"),
+        "{}",
+        text(&out.stderr)
+    );
+
+    // A malformed file stops the binary with a message that names it.
+    std::fs::write(&file, "FLEET_PUBLIC_URL='unterminated\n").unwrap();
+    let out = output(in_dir(&[]), None).await;
+    assert!(!out.status.success());
+    assert!(text(&out.stderr).contains(".env"), "{}", text(&out.stderr));
 }
 
 fn location(fixed: bool, cell_id: u32) -> Packet {

@@ -580,7 +580,7 @@ pub(crate) async fn create(
         {
             audit::record(
                 &state.store,
-                Some(op.username()),
+                Some(op.email()),
                 "command.refused",
                 Some(format!("device:{device_id}")),
                 json!({
@@ -603,8 +603,7 @@ pub(crate) async fn create(
         extra = Some(details);
     }
 
-    let commands =
-        queue_commands(&state, device_id, planned, op.username(), extra.as_ref()).await?;
+    let commands = queue_commands(&state, device_id, planned, op.email(), extra.as_ref()).await?;
     if body.kind == "apply_profile" {
         mark_applied(&state, &device).await?;
     }

@@ -74,7 +74,7 @@ async fn engine_cut_is_refused_while_driving_fast() {
         .iter()
         .find(|a| a.action == "command.refused")
         .expect("refusal audited");
-    assert_eq!(refused.username.as_deref(), Some("admin"));
+    assert_eq!(refused.username.as_deref(), Some(common::OPERATOR_EMAIL));
     assert_eq!(refused.details["speed_kmh"].as_f64(), Some(50.0));
     assert_eq!(refused.details["max_speed_kmh"].as_f64(), Some(20.0));
 }
@@ -112,7 +112,7 @@ async fn engine_cut_with_a_stale_or_slow_position_is_queued() {
         assert_eq!(body["text"], "DYD,123456#");
         assert_eq!(body["type"], "engine_cut");
         assert_eq!(body["status"], "pending");
-        assert_eq!(body["requested_by"], "admin");
+        assert_eq!(body["requested_by"], common::OPERATOR_EMAIL);
         assert_eq!(body["params"], json!({"confirm": true}));
         let stored = app
             .store()

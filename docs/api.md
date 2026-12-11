@@ -18,11 +18,11 @@ The contract between `crates/server` (task T9) and the web app in `web/` (task T
 |--------|------|------|
 | 400 | `invalid_request` | Malformed JSON or query |
 | 401 | `unauthorized` | No or expired session (also on the WebSocket upgrade) |
-| 401 | `invalid_credentials` | Wrong username or password |
+| 401 | `invalid_credentials` | Wrong e-mail or password |
 | 403 | `forbidden` | Viewer attempting a write |
 | 404 | `not_found` | Unknown id or `/api` path |
 | 409 | `speed_too_high` | Engine cut refused; `details: {"speed_kmh", "limit_kmh"}` |
-| 409 | `imei_taken`, `username_taken` | Duplicate |
+| 409 | `imei_taken`, `email_taken` | Duplicate (`email_taken` ignores letter case) |
 | 409 | `device_has_history` | Delete of a device with positions |
 | 409 | `cannot_delete_self`, `last_operator` | User admin guards |
 | 422 | `validation_failed` | Field validation; `details: {"field": "..."}` |
@@ -34,8 +34,8 @@ The contract between `crates/server` (task T9) and the web app in `web/` (task T
 ## Models
 
 ```jsonc
-// User
-{ "id": 1, "username": "admin", "role": "operator", "created_at": "..." }
+// User (logs in with email + password; the email is stored in lower case)
+{ "id": 1, "email": "admin@nextlogsrl.com", "role": "operator", "created_at": "..." }
 
 // Position
 {
@@ -106,7 +106,7 @@ The contract between `crates/server` (task T9) and the web app in `web/` (task T
   "id": 1, "device_id": 1, "type": "engine_cut", "params": {},
   "text": "DYD,000000#",
   "status": "pending",              // "pending" | "sent" | "acknowledged" | "failed" | "expired"
-  "requested_by": "admin", "requested_at": "...", "sent_at": null, "replied_at": null,
+  "requested_by": "admin@nextlogsrl.com", "requested_at": "...", "sent_at": null, "replied_at": null,
   "reply": null, "error": null
 }
 ```
@@ -154,7 +154,7 @@ The contract between `crates/server` (task T9) and the web app in `web/` (task T
 
 | Method and path | Role | Body / query | Response |
 |-----------------|------|--------------|----------|
-| `POST /api/auth/login` | — | `{"username","password"}` | `200 User` + cookie. Rate limited: `429` |
+| `POST /api/auth/login` | — | `{"email","password"}` | `200 User` + cookie. Rate limited: `429` |
 | `POST /api/auth/logout` | any | — | `204` |
 | `GET /api/auth/me` | any | — | `User` |
 | `GET /api/devices` | any | — | `[Device]` |
@@ -179,7 +179,7 @@ The contract between `crates/server` (task T9) and the web app in `web/` (task T
 | `GET /api/settings` | any | — | `Settings` (`command_password` omitted for viewers) |
 | `PATCH /api/settings` | operator | partial Settings | `Settings` |
 | `GET /api/users` | operator | — | `[User]` |
-| `POST /api/users` | operator | `{"username","password","role"}` | `201 User` |
+| `POST /api/users` | operator | `{"email","password","role"}` | `201 User`; `409 email_taken`; `422 validation_failed` (`email`, `password`, `role`) |
 | `PATCH /api/users/{id}` | operator | `{"password"?, "role"?}` | `User` |
 | `DELETE /api/users/{id}` | operator | — | `204` |
 | `GET /api/push/vapid-public-key` | any | — | `{"key": "base64url"}` |
@@ -225,9 +225,10 @@ Interpretations the server makes where this contract leaves room. The web relies
 - **`apply_profile`** queues 12 commands in this order: `set_timer`, `set_alarm` for vibration, power_cut, acc_on, acc_off and sos, `set_center_numbers` (an empty list sends `CENTER,D#`), `set_v3`, `set_ext_voltage_report`, `set_iccid_report`, `set_jammer`, `set_timezone`. It answers `202` with the **first** command; the rest appear in `GET /api/devices/{id}/commands` and on the live stream. `overspeed_kmh` is a server rule and sends nothing.
 - **Profile `PATCH`:** a never-applied profile only changes the stored profile (it is sent on the device's first login). An applied profile re-queues only the settings whose device text changed.
 - **`set_alarm`:** `mode` is optional (default `gprs`). `power_cut` also accepts `detect_secs` and `min_charge_secs` (`POWERALM` T1/T2; defaults 5 s and 300 s, to be confirmed in field test T1).
-- **Field limits:** device and geofence `name` 1–100 characters (create and edit trim surrounding spaces); geofence `color` `#rrggbb`; center numbers: up to 3, optional `+` and 6–15 digits; `timer_acc_on_secs` 5–60, `timer_acc_off_secs` 5–1800, `overspeed_kmh` 1–250 or `null`; `timezone` `E|W,hours,minutes`; usernames 3–32 letters, digits, `.`, `_` or `-`; `GET /api/events` returns at most 500 rows; `GET /api/devices/{id}/commands` the latest 100. `GET /api/devices/{id}/setup-sms` answers `422 validation_failed` (`apn`) until the APN is set in the settings.
+- **Field limits:** device and geofence `name` 1–100 characters (create and edit trim surrounding spaces); geofence `color` `#rrggbb`; center numbers: up to 3, optional `+` and 6–15 digits; `timer_acc_on_secs` 5–60, `timer_acc_off_secs` 5–1800, `overspeed_kmh` 1–250 or `null`; `timezone` `E|W,hours,minutes`; user `email`: one `@`, no spaces, a dot in the domain, at most 254 characters, trimmed and stored in lower case (field `email` of `validation_failed`); `GET /api/events` returns at most 500 rows; `GET /api/devices/{id}/commands` the latest 100. `GET /api/devices/{id}/setup-sms` answers `422 validation_failed` (`apn`) until the APN is set in the settings.
+- **Users and e-mail:** login matches the e-mail without regard to letter case or surrounding spaces; the e-mail cannot be changed with `PATCH` (create a new user instead). `Command.requested_by`, `Event.acknowledged_by` and audit entries hold the user's e-mail (`requested_by` is `"system"` for commands the server queues itself). The first operator comes from `ADMIN_EMAIL` / `ADMIN_PASSWORD` (`docs/config.md`).
 - **User rules:** an operator cannot delete themself (`cannot_delete_self`); the last operator can be neither deleted nor demoted (`last_operator`). Changing another user's password ends that user's sessions. Sessions last 30 days and slide while used.
-- **Login rate limit:** 5 attempts per minute per client IP **and** username (case-insensitive). The IP is the last `X-Forwarded-For` entry (set by Caddy), else the TCP peer. `429 rate_limited` carries `Retry-After`; a successful login clears the counter.
+- **Login rate limit:** 5 attempts per minute per client IP **and** e-mail (lower-cased, so letter case does not reset the count). The IP is the last `X-Forwarded-For` entry (set by Caddy), else the TCP peer. `429 rate_limited` carries `Retry-After`; a successful login clears the counter.
 - **Report file names** use dates in Bolivia time; the `to` date is the last day included in the half-open range.
 
 **Server (`crates/server`)**

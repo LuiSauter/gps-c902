@@ -196,7 +196,7 @@ pub(crate) async fn create(
     let geofence = state.store.create_geofence(&input).await?;
     audit::record(
         &state.store,
-        Some(op.username()),
+        Some(op.email()),
         "geofence.create",
         Some(format!("geofence:{}", geofence.id)),
         json!({"geofence": geofence}),
@@ -226,7 +226,7 @@ pub(crate) async fn update(
         .ok_or_else(|| ApiError::not_found("geofence"))?;
     audit::record(
         &state.store,
-        Some(op.username()),
+        Some(op.email()),
         "geofence.update",
         Some(format!("geofence:{id}")),
         json!({"geofence": geofence}),
@@ -246,7 +246,7 @@ pub(crate) async fn delete(
     }
     audit::record(
         &state.store,
-        Some(op.username()),
+        Some(op.email()),
         "geofence.delete",
         Some(format!("geofence:{id}")),
         json!({}),

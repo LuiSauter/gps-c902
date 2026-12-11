@@ -187,7 +187,8 @@ impl CommandOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, FromRow)]
 pub struct User {
     pub id: i64,
-    pub username: String,
+    /// Login e-mail address (unique without regard to case).
+    pub email: String,
     pub role: Role,
     pub created_at: DateTime<Utc>,
 }
@@ -229,7 +230,7 @@ impl<'r> FromRow<'r, PgRow> for SessionWithUser {
             },
             user: User {
                 id: row.try_get("user_id")?,
-                username: row.try_get("username")?,
+                email: row.try_get("email")?,
                 role: row.try_get("role")?,
                 created_at: row.try_get("user_created_at")?,
             },
@@ -810,6 +811,7 @@ pub struct CellImportStats {
 pub struct AuditEntry {
     pub id: i64,
     pub time: DateTime<Utc>,
+    /// E-mail of the user who acted; `None` for actions of the server itself.
     pub username: Option<String>,
     pub action: String,
     pub target: Option<String>,
@@ -820,7 +822,7 @@ pub struct AuditEntry {
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewAudit {
     pub time: DateTime<Utc>,
-    /// `None` for actions of the server itself.
+    /// E-mail of the user who acted; `None` for actions of the server itself.
     pub username: Option<String>,
     pub action: String,
     pub target: Option<String>,

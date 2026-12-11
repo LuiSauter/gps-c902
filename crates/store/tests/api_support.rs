@@ -127,7 +127,7 @@ async fn extend_session_slides_the_expiry() {
     let db = TestDb::new().await;
     let s = &db.store;
     let user = s
-        .create_user("admin", "$argon2id$hash", Role::Operator)
+        .create_user("admin@example.com", "$argon2id$hash", Role::Operator)
         .await
         .unwrap();
     s.create_session(user.id, "hash-a", t(0), t(60))

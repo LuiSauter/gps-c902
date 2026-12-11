@@ -81,6 +81,22 @@ async fn migrations_apply_on_empty_database_and_are_idempotent() {
     ]);
     assert_eq!(tables.into_iter().collect::<BTreeSet<_>>(), expected);
 
+    // No seed or example data: the only row is the settings singleton.
+    for table in [
+        "users",
+        "devices",
+        "geofences",
+        "events",
+        "positions",
+        "commands",
+    ] {
+        let n: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
+            .fetch_one(db.store.pool())
+            .await
+            .unwrap();
+        assert_eq!(n, 0, "{table} is empty after migrating");
+    }
+
     let settings = db.store.settings().await.unwrap();
     assert_eq!(
         settings,
@@ -92,6 +108,87 @@ async fn migrations_apply_on_empty_database_and_are_idempotent() {
             server_port: 5023,
         }
     );
+}
+
+#[tokio::test]
+async fn migration_0002_renames_username_to_email_and_keeps_the_rows() {
+    let db = TestDb::empty().await;
+    // A database migrated to 0001 only, with a user and a session.
+    let first = sqlx::migrate::Migrator {
+        migrations: std::borrow::Cow::Owned(MIGRATOR.iter().take(1).cloned().collect()),
+        ignore_missing: false,
+        locking: true,
+        no_tx: false,
+    };
+    assert_eq!(first.iter().next().unwrap().version, 1);
+    first.run(db.store.pool()).await.expect("0001 applies");
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO users (username, password_hash, role)
+         VALUES ('Ana@Example.com', '$argon2id$old', 'operator') RETURNING id",
+    )
+    .fetch_one(db.store.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('tok', $1, now() + interval '1 day')",
+    )
+    .bind(id)
+    .execute(db.store.pool())
+    .await
+    .unwrap();
+
+    db.store.migrate().await.expect("0002 applies");
+
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT column_name::text FROM information_schema.columns
+         WHERE table_name = 'users' ORDER BY ordinal_position",
+    )
+    .fetch_all(db.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        columns,
+        ["id", "email", "password_hash", "role", "created_at"]
+    );
+    // The row, its hash and its session are kept; the lookup ignores case.
+    let creds = db
+        .store
+        .user_credentials("ana@example.com")
+        .await
+        .unwrap()
+        .expect("user kept");
+    assert_eq!(
+        (
+            creds.user.id,
+            creds.user.email.as_str(),
+            creds.password_hash.as_str()
+        ),
+        (id, "Ana@Example.com", "$argon2id$old")
+    );
+    assert!(
+        db.store
+            .session_by_token_hash("tok", chrono::Utc::now())
+            .await
+            .unwrap()
+            .is_some()
+    );
+    // Unique without regard to case, and only e-mail shaped values from now on.
+    let dup = db
+        .store
+        .create_user("ANA@example.COM", "h", Role::Viewer)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(dup, StoreError::Conflict { ref constraint } if constraint == "users_email_key"),
+        "{dup:?}"
+    );
+    let bad = db
+        .store
+        .create_user("ana", "h", Role::Viewer)
+        .await
+        .unwrap_err();
+    assert!(matches!(bad, StoreError::Invalid(_)), "{bad:?}");
+    assert_eq!(db.store.count_users().await.unwrap(), 1);
 }
 
 // ------------------------------------------------------------------ positions
@@ -514,7 +611,7 @@ async fn session_lookup_and_expiry() {
     let db = TestDb::new().await;
     let s = &db.store;
     let user = s
-        .create_user("admin", "$argon2id$hash", Role::Operator)
+        .create_user("admin@example.com", "$argon2id$hash", Role::Operator)
         .await
         .unwrap();
     s.create_session(user.id, "hash-a", t(0), t(3600))
@@ -557,7 +654,11 @@ async fn session_lookup_and_expiry() {
             .is_none()
     );
 
-    let creds = s.user_credentials("admin").await.unwrap().unwrap();
+    let creds = s
+        .user_credentials("Admin@Example.com")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
         (creds.user.id, creds.password_hash.as_str()),
         (user.id, "$argon2id$hash")
@@ -568,23 +669,35 @@ async fn session_lookup_and_expiry() {
 async fn roles_are_limited_to_viewer_and_operator() {
     let db = TestDb::new().await;
     let s = &db.store;
-    let viewer = s.create_user("ana", "h", Role::Viewer).await.unwrap();
+    let viewer = s
+        .create_user("ana@example.com", "h", Role::Viewer)
+        .await
+        .unwrap();
     assert_eq!(viewer.role, Role::Viewer);
     assert!("admin".parse::<Role>().is_err());
 
-    let raw =
-        sqlx::query("INSERT INTO users (username, password_hash, role) VALUES ('x', 'h', 'admin')")
-            .execute(s.pool())
-            .await
-            .unwrap_err();
+    let raw = sqlx::query(
+        "INSERT INTO users (email, password_hash, role) VALUES ('x@example.com', 'h', 'admin')",
+    )
+    .execute(s.pool())
+    .await
+    .unwrap_err();
     assert!(matches!(StoreError::from(raw), StoreError::Invalid(_)));
     assert_eq!(s.count_users().await.unwrap(), 1);
 
-    let dup = s.create_user("ana", "h", Role::Operator).await.unwrap_err();
+    let dup = s
+        .create_user("Ana@Example.com", "h", Role::Operator)
+        .await
+        .unwrap_err();
     assert!(
-        matches!(dup, StoreError::Conflict { ref constraint } if constraint == "users_username_key"),
+        matches!(dup, StoreError::Conflict { ref constraint } if constraint == "users_email_key"),
         "{dup:?}"
     );
+    assert_eq!(
+        s.user_by_email("ANA@example.com").await.unwrap(),
+        Some(viewer.clone())
+    );
+    assert_eq!(s.user_by_email("nadie@example.com").await.unwrap(), None);
     let updated = s
         .update_user(viewer.id, None, Some(Role::Operator))
         .await
@@ -666,11 +779,11 @@ async fn other_models_match_the_api_contract() {
     let s = &db.store;
     let dev = device(s, "860000000000001").await;
     let user = s
-        .create_user("admin", "secret-hash", Role::Operator)
+        .create_user("admin@example.com", "secret-hash", Role::Operator)
         .await
         .unwrap();
     let uv = serde_json::to_value(&user).unwrap();
-    assert_eq!(keys(&uv), set(&["id", "username", "role", "created_at"]));
+    assert_eq!(keys(&uv), set(&["id", "email", "role", "created_at"]));
 
     let ev = s
         .insert_event(&NewEvent {
@@ -1006,7 +1119,10 @@ async fn settings_push_geocode_and_audit() {
         "rejected patch changes nothing"
     );
 
-    let u = s.create_user("ana", "h", Role::Viewer).await.unwrap();
+    let u = s
+        .create_user("ana@example.com", "h", Role::Viewer)
+        .await
+        .unwrap();
     s.upsert_push_subscription(u.id, "https://push/1", "p1", "a1")
         .await
         .unwrap();
@@ -1034,7 +1150,7 @@ async fn settings_push_geocode_and_audit() {
 
     s.insert_audit(&NewAudit {
         time: t(0),
-        username: Some("admin".into()),
+        username: Some("admin@example.com".into()),
         action: "engine_cut".into(),
         target: Some("device:1".into()),
         details: json!({"speed_kmh": 0}),

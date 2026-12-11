@@ -2,7 +2,8 @@
 //!
 //! | Module | Role |
 //! |--------|------|
-//! | [`config`] | `FLEET_*` environment variables (`docs/config.md`) |
+//! | [`config`] | `FLEET_*` and `ADMIN_*` environment variables (`docs/config.md`) |
+//! | [`envfile`] | optional `.env` in the working directory, loaded at startup |
 //! | [`serve`] | `serve`: wires everything and shuts it down gracefully |
 //! | [`pipeline`] | gateway events → raw packets, device state; one task per device |
 //! | [`processor`] | decoding path shared with `reprocess`: positions, status, rules, events |
@@ -20,6 +21,7 @@ pub mod admin;
 pub mod config;
 pub mod directory;
 pub mod dispatcher;
+pub mod envfile;
 pub mod events;
 pub mod geocode;
 pub mod jobs;

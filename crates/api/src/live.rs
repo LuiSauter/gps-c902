@@ -164,7 +164,7 @@ async fn run_socket(
                 let message = match received {
                     Ok(message) => message.for_role(role),
                     Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                        tracing::debug!(skipped, user = %user.user.username, "live socket lagged; resync");
+                        tracing::debug!(skipped, user = %user.user.email, "live socket lagged; resync");
                         LiveMessage::Resync
                     }
                     Err(broadcast::error::RecvError::Closed) => {

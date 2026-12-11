@@ -1,7 +1,9 @@
-//! Runtime configuration from the `FLEET_*` environment variables of `docs/config.md`.
+//! Runtime configuration from the environment variables of `docs/config.md`: the `FLEET_*`
+//! variables plus `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
 //!
 //! Empty values count as unset, like in the gateway. Invalid values stop the server with a
-//! message that names the variable.
+//! message that names the variable. The binary first loads `.env` from the working
+//! directory ([`crate::envfile`]) without overriding variables that are already set.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -17,10 +19,10 @@ pub const ENV_HTTP_ADDR: &str = "FLEET_HTTP_ADDR";
 pub const ENV_WEB_DIR: &str = "FLEET_WEB_DIR";
 /// `FLEET_PUBLIC_URL`.
 pub const ENV_PUBLIC_URL: &str = "FLEET_PUBLIC_URL";
-/// `FLEET_ADMIN_USERNAME`.
-pub const ENV_ADMIN_USERNAME: &str = "FLEET_ADMIN_USERNAME";
-/// `FLEET_ADMIN_PASSWORD`.
-pub const ENV_ADMIN_PASSWORD: &str = "FLEET_ADMIN_PASSWORD";
+/// `ADMIN_EMAIL`: e-mail of the first operator (no `FLEET_` prefix).
+pub const ENV_ADMIN_EMAIL: &str = "ADMIN_EMAIL";
+/// `ADMIN_PASSWORD`: initial password of the first operator (no `FLEET_` prefix).
+pub const ENV_ADMIN_PASSWORD: &str = "ADMIN_PASSWORD";
 /// `FLEET_VAPID_PUBLIC_KEY`.
 pub const ENV_VAPID_PUBLIC_KEY: &str = "FLEET_VAPID_PUBLIC_KEY";
 /// `FLEET_VAPID_PRIVATE_KEY`.
@@ -96,8 +98,10 @@ pub struct Config {
     pub web_dir: PathBuf,
     /// `FLEET_PUBLIC_URL`.
     pub public_url: String,
-    /// `FLEET_ADMIN_USERNAME` + `FLEET_ADMIN_PASSWORD`, when both are set.
-    pub admin: Option<(String, String)>,
+    /// `ADMIN_EMAIL` (first operator; see [`crate::admin::ensure_first_admin`]).
+    pub admin_email: Option<String>,
+    /// `ADMIN_PASSWORD`.
+    pub admin_password: Option<String>,
     /// `FLEET_VAPID_*`, when both keys are set.
     pub vapid: Option<VapidConfig>,
     /// `FLEET_NOMINATIM_URL` without a trailing `/`.
@@ -127,15 +131,6 @@ impl Config {
         };
         let gateway = GatewayConfig::from_lookup(get).map_err(|e| ConfigError(e.to_string()))?;
 
-        let admin = match (get(ENV_ADMIN_USERNAME), get(ENV_ADMIN_PASSWORD)) {
-            (Some(u), Some(p)) => Some((u, p)),
-            (None, None) => None,
-            (Some(_), None) | (None, Some(_)) => {
-                return Err(ConfigError(format!(
-                    "{ENV_ADMIN_USERNAME} and {ENV_ADMIN_PASSWORD} must be set together"
-                )));
-            }
-        };
         let vapid = match (get(ENV_VAPID_PUBLIC_KEY), get(ENV_VAPID_PRIVATE_KEY)) {
             (Some(public_key), Some(private_key)) => Some(VapidConfig {
                 public_key,
@@ -180,7 +175,8 @@ impl Config {
             http_addr: get(ENV_HTTP_ADDR).unwrap_or_else(|| DEFAULT_HTTP_ADDR.into()),
             web_dir: PathBuf::from(get(ENV_WEB_DIR).unwrap_or_else(|| DEFAULT_WEB_DIR.into())),
             public_url,
-            admin,
+            admin_email: get(ENV_ADMIN_EMAIL),
+            admin_password: get(ENV_ADMIN_PASSWORD),
             vapid,
             nominatim_url,
             raw_retention_days,
@@ -219,7 +215,8 @@ mod tests {
         assert_eq!(c.gateway.listen_addr, "0.0.0.0:5023");
         assert_eq!(c.web_dir, PathBuf::from("./web/dist"));
         assert_eq!(c.public_url, "https://gps.nextlogsrl.com");
-        assert_eq!(c.admin, None);
+        assert_eq!(c.admin_email, None);
+        assert_eq!(c.admin_password, None);
         assert_eq!(c.vapid, None);
         assert_eq!(c.nominatim_url, "https://nominatim.openstreetmap.org");
         assert_eq!(c.raw_retention_days, 180);
@@ -237,8 +234,8 @@ mod tests {
             ("FLEET_GT06_ADDR", "127.0.0.1:6023"),
             ("FLEET_WEB_DIR", "/opt/web"),
             ("FLEET_PUBLIC_URL", "http://localhost:8080"),
-            ("FLEET_ADMIN_USERNAME", "admin"),
-            ("FLEET_ADMIN_PASSWORD", "secret-password"),
+            ("ADMIN_EMAIL", "jefe@example.com"),
+            ("ADMIN_PASSWORD", "secret-password"),
             ("FLEET_VAPID_PUBLIC_KEY", "pub"),
             ("FLEET_VAPID_PRIVATE_KEY", "priv"),
             ("FLEET_NOMINATIM_URL", "http://127.0.0.1:7070/"),
@@ -256,7 +253,8 @@ mod tests {
         assert_eq!(c.gateway.listen_addr, "127.0.0.1:6023");
         assert_eq!(c.web_dir, PathBuf::from("/opt/web"));
         assert_eq!(c.public_url, "http://localhost:8080");
-        assert_eq!(c.admin, Some(("admin".into(), "secret-password".into())));
+        assert_eq!(c.admin_email.as_deref(), Some("jefe@example.com"));
+        assert_eq!(c.admin_password.as_deref(), Some("secret-password"));
         let vapid = c.vapid.unwrap();
         assert_eq!(vapid.public_key, "pub");
         assert_eq!(vapid.subject, "mailto:admin@nextlogsrl.com");
@@ -287,10 +285,6 @@ mod tests {
                 "FLEET_COMMAND_TIMEOUT_SECS",
             ),
             (
-                vec![("FLEET_ADMIN_USERNAME", "admin")],
-                "FLEET_ADMIN_PASSWORD",
-            ),
-            (
                 vec![("FLEET_VAPID_PRIVATE_KEY", "k")],
                 "FLEET_VAPID_PUBLIC_KEY",
             ),
@@ -303,6 +297,11 @@ mod tests {
             assert!(err.0.contains(needle), "{err}");
         }
         // Empty values count as unset.
-        assert!(config(&[("FLEET_ADMIN_USERNAME", " "), ("FLEET_TEE_ADDR", "")]).is_ok());
+        assert!(config(&[("ADMIN_EMAIL", " "), ("FLEET_TEE_ADDR", "")]).is_ok());
+        // Only one ADMIN_* variable is not a configuration error: the start logs a warning
+        // and skips the first operator (`admin::ensure_first_admin`).
+        let c = config(&[("ADMIN_EMAIL", "jefe@example.com")]).unwrap();
+        assert_eq!(c.admin_email.as_deref(), Some("jefe@example.com"));
+        assert_eq!(c.admin_password, None);
     }
 }

@@ -28,7 +28,8 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
-pub const ADMIN: &str = "admin";
+/// The operator created from `ADMIN_EMAIL` / `ADMIN_PASSWORD` when the server starts.
+pub const ADMIN: &str = "admin@example.com";
 pub const PASSWORD: &str = "correct horse battery";
 
 fn unique(prefix: &str) -> String {
@@ -220,8 +221,8 @@ impl TestServer {
             ("FLEET_GT06_ADDR", "127.0.0.1:0".into()),
             ("FLEET_WEB_DIR", web.0.display().to_string()),
             ("FLEET_PUBLIC_URL", "http://localhost".into()),
-            ("FLEET_ADMIN_USERNAME", ADMIN.into()),
-            ("FLEET_ADMIN_PASSWORD", PASSWORD.into()),
+            ("ADMIN_EMAIL", ADMIN.into()),
+            ("ADMIN_PASSWORD", PASSWORD.into()),
             ("FLEET_NOMINATIM_URL", nominatim.url.clone()),
             ("FLEET_COMMAND_TIMEOUT_SECS", "5".into()),
         ]);
@@ -259,7 +260,7 @@ impl TestServer {
         let res = client
             .post(format!("{}/api/auth/login", self.base()))
             .header("content-type", "application/json")
-            .body(serde_json::json!({"username": ADMIN, "password": PASSWORD}).to_string())
+            .body(serde_json::json!({"email": ADMIN, "password": PASSWORD}).to_string())
             .send()
             .await
             .unwrap();

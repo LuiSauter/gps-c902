@@ -118,7 +118,7 @@ pub(crate) async fn create(
         .map_err(store_error)?;
     audit::record(
         &state.store,
-        Some(op.username()),
+        Some(op.email()),
         "device.create",
         Some(format!("device:{}", device.id)),
         json!({"imei": device.imei, "name": device.name}),
@@ -187,7 +187,7 @@ pub(crate) async fn update(
     }
     audit::record(
         &state.store,
-        Some(op.username()),
+        Some(op.email()),
         "device.update",
         Some(format!("device:{id}")),
         json!({"fields": fields, "profile": patch.profile}),
@@ -202,7 +202,7 @@ pub(crate) async fn update(
             .into_iter()
             .filter(|c| !old.iter().any(|o| o.text == c.text))
             .collect();
-        queue_commands(&state, id, changed, op.username(), None).await?;
+        queue_commands(&state, id, changed, op.email(), None).await?;
         mark_applied(&state, &device).await?;
         device = load(&state, id).await?;
     } else {
@@ -234,7 +234,7 @@ pub(crate) async fn delete(
     }
     audit::record(
         &state.store,
-        Some(op.username()),
+        Some(op.email()),
         "device.delete",
         Some(format!("device:{id}")),
         json!({"imei": device.imei, "name": device.name}),

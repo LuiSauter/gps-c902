@@ -64,11 +64,12 @@ impl Store {
     }
 
     /// Acknowledges an event. The first acknowledgement wins; acknowledging
-    /// again returns the event unchanged. `None` if no such event.
+    /// again returns the event unchanged. `by` is the e-mail of the user.
+    /// `None` if no such event.
     pub async fn acknowledge_event(
         &self,
         id: i64,
-        username: &str,
+        by: &str,
         at: DateTime<Utc>,
     ) -> Result<Option<Event>> {
         let event = sqlx::query_as::<_, Event>(&format!(
@@ -78,7 +79,7 @@ impl Store {
         ))
         .bind(id)
         .bind(at)
-        .bind(username)
+        .bind(by)
         .fetch_optional(&self.pool)
         .await?;
         Ok(event)

@@ -429,7 +429,7 @@ async fn events_filter_and_acknowledge() {
         )
         .await;
     assert_eq!(acked.status, StatusCode::OK, "{}", acked.text());
-    assert_eq!(acked.json()["acknowledged_by"], "admin");
+    assert_eq!(acked.json()["acknowledged_by"], common::OPERATOR_EMAIL);
     assert!(acked.json()["acknowledged_at"].is_string());
     match live.recv().await.unwrap() {
         api::LiveMessage::Event(e) => assert_eq!(e.id, sos),

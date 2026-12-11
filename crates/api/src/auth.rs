@@ -46,7 +46,7 @@ const SESSION_REFRESH_EVERY: TimeDelta = TimeDelta::days(1);
 /// Minimum password length (`docs/api.md`).
 pub const MIN_PASSWORD_LEN: usize = 8;
 
-/// Login attempts allowed per IP + username within a window.
+/// Login attempts allowed per IP + e-mail within a window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoginRateLimit {
     pub max_attempts: u32,
@@ -89,7 +89,7 @@ pub fn verify_password(hash: &str, password: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Hash checked for unknown usernames, so they take as long as known ones.
+/// Hash checked for unknown e-mails, so they take as long as known ones.
 fn dummy_hash() -> &'static str {
     static DUMMY: OnceLock<String> = OnceLock::new();
     DUMMY.get_or_init(|| hash_password("timing-equalizer").unwrap_or_default())
@@ -144,18 +144,37 @@ pub fn check_password(password: &str) -> ApiResult<()> {
     Ok(())
 }
 
-/// Validates a username: 3–32 letters, digits, `.`, `_` or `-`.
-pub fn check_username(username: &str) -> ApiResult<()> {
-    let valid = (3..=32).contains(&username.len())
-        && username
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+/// Longest accepted e-mail address (RFC 5321 path limit).
+pub const MAX_EMAIL_LEN: usize = 254;
+
+/// The login form of an e-mail address: surrounding spaces removed, lower case.
+pub fn normalize_email(email: &str) -> String {
+    email.trim().to_lowercase()
+}
+
+/// Validates and normalizes an e-mail address (`422 validation_failed`, field `email`):
+/// a basic shape check (`local@domain.tld`, no spaces, one `@`, at most 254
+/// characters), the same as the database constraint. Returns [`normalize_email`].
+pub fn check_email(email: &str) -> ApiResult<String> {
+    let email = normalize_email(email);
+    let valid = email.chars().count() <= MAX_EMAIL_LEN
+        && !email.chars().any(char::is_whitespace)
+        && match email.split_once('@') {
+            Some((local, domain)) => {
+                !local.is_empty()
+                    && !domain.contains('@')
+                    && domain
+                        .split_once('.')
+                        .is_some_and(|_| !domain.starts_with('.') && !domain.ends_with('.'))
+            }
+            None => false,
+        };
     if valid {
-        Ok(())
+        Ok(email)
     } else {
         Err(ApiError::validation(
-            "username",
-            "usernames are 3-32 letters, digits, '.', '_' or '-'",
+            "email",
+            "a valid e-mail address is required, for example name@example.com",
         ))
     }
 }
@@ -168,28 +187,30 @@ pub(crate) async fn hash_password_blocking(password: String) -> ApiResult<String
         .map_err(ApiError::internal)
 }
 
-/// Creates `username` as an operator when the database has no user yet (the
-/// `FLEET_ADMIN_USERNAME` / `FLEET_ADMIN_PASSWORD` bootstrap). Returns the new
-/// user, or `None` when users already exist.
+/// Creates `email` as an operator when no user has that e-mail yet (the
+/// `ADMIN_EMAIL` / `ADMIN_PASSWORD` bootstrap). An existing user is never changed, so
+/// a password changed from the web is kept. Returns the new user, or `None` when the
+/// e-mail already exists. Invalid values are `validation_failed` (field `email` or
+/// `password`).
 pub async fn bootstrap_admin(
     store: &Store,
-    username: &str,
+    email: &str,
     password: &str,
 ) -> Result<Option<User>, ApiError> {
-    check_username(username)?;
+    let email = check_email(email)?;
     check_password(password)?;
-    if store.count_users().await? > 0 {
+    if store.user_by_email(&email).await?.is_some() {
         return Ok(None);
     }
     let hash = hash_password_blocking(password.to_owned()).await?;
-    match store.create_user(username, &hash, Role::Operator).await {
+    match store.create_user(&email, &hash, Role::Operator).await {
         Ok(user) => {
             audit::record(
                 store,
                 None,
                 "user.bootstrap",
                 Some(format!("user:{}", user.id)),
-                json!({"username": user.username}),
+                json!({"email": user.email}),
             )
             .await;
             Ok(Some(user))
@@ -202,7 +223,7 @@ pub async fn bootstrap_admin(
 
 // ------------------------------------------------------------------ rate limit
 
-/// In-memory sliding-window limiter of login attempts per IP + username.
+/// In-memory sliding-window limiter of login attempts per IP + lower-cased e-mail.
 #[derive(Debug)]
 pub(crate) struct LoginLimiter {
     limit: LoginRateLimit,
@@ -218,7 +239,7 @@ impl LoginLimiter {
     }
 
     /// Counts an attempt; `Err(retry_after)` when the limit is reached.
-    fn attempt(&self, ip: &str, username: &str) -> Result<(), Duration> {
+    fn attempt(&self, ip: &str, email: &str) -> Result<(), Duration> {
         let now = Instant::now();
         let window = self.limit.window;
         let mut map = self.attempts.lock().unwrap_or_else(|e| e.into_inner());
@@ -226,7 +247,7 @@ impl LoginLimiter {
             map.retain(|_, times| times.iter().any(|t| now.duration_since(*t) < window));
         }
         let times = map
-            .entry((ip.to_owned(), username.to_lowercase()))
+            .entry((ip.to_owned(), normalize_email(email)))
             .or_default();
         times.retain(|t| now.duration_since(*t) < window);
         if times.len() >= self.limit.max_attempts as usize {
@@ -237,9 +258,9 @@ impl LoginLimiter {
         Ok(())
     }
 
-    fn reset(&self, ip: &str, username: &str) {
+    fn reset(&self, ip: &str, email: &str) {
         let mut map = self.attempts.lock().unwrap_or_else(|e| e.into_inner());
-        map.remove(&(ip.to_owned(), username.to_lowercase()));
+        map.remove(&(ip.to_owned(), normalize_email(email)));
     }
 }
 
@@ -301,8 +322,9 @@ impl Operator {
         &self.0.user
     }
 
-    pub fn username(&self) -> &str {
-        &self.0.user.username
+    /// The operator's e-mail, recorded as the actor of audit entries and commands.
+    pub fn email(&self) -> &str {
+        &self.0.user.email
     }
 }
 
@@ -361,7 +383,7 @@ pub async fn require_session(
 
 #[derive(Deserialize)]
 pub(crate) struct LoginBody {
-    username: String,
+    email: String,
     password: String,
 }
 
@@ -371,7 +393,7 @@ pub(crate) async fn login(
     ClientIp(ip): ClientIp,
     ApiJson(body): ApiJson<LoginBody>,
 ) -> ApiResult<Response> {
-    if let Err(retry) = state.login_limiter.attempt(&ip, &body.username) {
+    if let Err(retry) = state.login_limiter.attempt(&ip, &body.email) {
         let mut err = ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "rate_limited",
@@ -380,7 +402,7 @@ pub(crate) async fn login(
         err.retry_after = Some(retry.as_secs().max(1));
         return Err(err);
     }
-    let creds = state.store.user_credentials(&body.username).await?;
+    let creds = state.store.user_credentials(body.email.trim()).await?;
     let hash = creds
         .as_ref()
         .map_or_else(|| dummy_hash().to_owned(), |c| c.password_hash.clone());
@@ -391,7 +413,7 @@ pub(crate) async fn login(
     let user = match creds {
         Some(c) if valid => c.user,
         _ => {
-            let attempted: String = body.username.chars().take(64).collect();
+            let attempted: String = normalize_email(&body.email).chars().take(64).collect();
             audit::record(
                 &state.store,
                 Some(&attempted),
@@ -403,11 +425,11 @@ pub(crate) async fn login(
             return Err(ApiError::new(
                 StatusCode::UNAUTHORIZED,
                 "invalid_credentials",
-                "wrong username or password",
+                "wrong e-mail or password",
             ));
         }
     };
-    state.login_limiter.reset(&ip, &body.username);
+    state.login_limiter.reset(&ip, &body.email);
 
     let token = new_token();
     let now = Utc::now();
@@ -420,7 +442,7 @@ pub(crate) async fn login(
         .await?;
     audit::record(
         &state.store,
-        Some(&user.username),
+        Some(&user.email),
         "auth.login",
         Some(format!("user:{}", user.id)),
         json!({"ip": ip}),
@@ -462,20 +484,54 @@ mod tests {
     }
 
     #[test]
-    fn limiter_counts_per_ip_and_username() {
+    fn limiter_counts_per_ip_and_email() {
         let limiter = LoginLimiter::new(LoginRateLimit {
             max_attempts: 2,
             window: Duration::from_secs(60),
         });
-        assert!(limiter.attempt("1.2.3.4", "Admin").is_ok());
-        assert!(limiter.attempt("1.2.3.4", "admin").is_ok());
+        assert!(limiter.attempt("1.2.3.4", "Admin@Example.com").is_ok());
+        assert!(limiter.attempt("1.2.3.4", " admin@example.com").is_ok());
         assert!(
-            limiter.attempt("1.2.3.4", "admin").is_err(),
+            limiter.attempt("1.2.3.4", "admin@example.com").is_err(),
             "case-insensitive"
         );
-        assert!(limiter.attempt("5.6.7.8", "admin").is_ok(), "other IP");
-        limiter.reset("1.2.3.4", "admin");
-        assert!(limiter.attempt("1.2.3.4", "admin").is_ok());
+        assert!(
+            limiter.attempt("5.6.7.8", "admin@example.com").is_ok(),
+            "other IP"
+        );
+        assert!(
+            limiter.attempt("1.2.3.4", "otro@example.com").is_ok(),
+            "other e-mail"
+        );
+        limiter.reset("1.2.3.4", "ADMIN@example.com");
+        assert!(limiter.attempt("1.2.3.4", "admin@example.com").is_ok());
+    }
+
+    #[test]
+    fn emails_are_checked_and_normalized() {
+        assert_eq!(
+            check_email(" Ana.Lopez@Example.COM ").unwrap(),
+            "ana.lopez@example.com"
+        );
+        assert_eq!(check_email("a@b.bo").unwrap(), "a@b.bo");
+        for bad in [
+            "",
+            "ana",
+            "ana@",
+            "@example.com",
+            "ana@example",
+            "ana@.com",
+            "ana@example.",
+            "ana lopez@example.com",
+            "ana@@example.com",
+            "ana@exa@mple.com",
+        ] {
+            let err = check_email(bad).unwrap_err();
+            assert_eq!(err.code, "validation_failed", "{bad:?}");
+            assert_eq!(err.details, Some(json!({"field": "email"})), "{bad:?}");
+        }
+        let long = format!("{}@example.com", "a".repeat(250));
+        assert!(check_email(&long).is_err());
     }
 
     #[test]

@@ -105,7 +105,7 @@ pub(crate) async fn update(
     }
     audit::record(
         &state.store,
-        Some(op.username()),
+        Some(op.email()),
         "settings.update",
         Some("settings".to_owned()),
         json!({"fields": fields, "values": values}),

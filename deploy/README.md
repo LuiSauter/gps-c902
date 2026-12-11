@@ -130,7 +130,7 @@ If you ever need TCP instead (for example a tool that cannot use the socket), se
    | `FLEET_HTTP_ADDR` | `127.0.0.1:8080` (only Caddy reaches it) |
    | `FLEET_WEB_DIR` | `/opt/fleet-server/web` |
 
-   Set `FLEET_ADMIN_PASSWORD` (`openssl rand -base64 24`) and, for browser push, the VAPID keys (`npx web-push generate-vapid-keys` on any machine with Node). Keep the file mode 0600, owner `root:fleet`: systemd reads it as root before starting the service.
+   Set `ADMIN_EMAIL` (your e-mail, the first operator's login) and `ADMIN_PASSWORD` (`openssl rand -base64 24`) and, for browser push, the VAPID keys (`npx web-push generate-vapid-keys` on any machine with Node). Keep the file mode 0600, owner `root:fleet`: systemd reads it as root before starting the service.
 
 ### 2.4 The systemd service
 
@@ -199,12 +199,12 @@ From a phone on mobile data: `https://gps.nextlogsrl.com` shows the login page w
 
 ## 3. First admin user
 
-- **Automatic:** with `FLEET_ADMIN_USERNAME` / `FLEET_ADMIN_PASSWORD` set in `/etc/fleet-server/fleet-server.env`, the first start creates that operator (only when no user exists). Log in, then **delete the `FLEET_ADMIN_PASSWORD` line** and `sudo systemctl restart fleet-server`.
+- **Automatic:** with `ADMIN_EMAIL` / `ADMIN_PASSWORD` set in `/etc/fleet-server/fleet-server.env`, the start creates that operator when no user has that e-mail; an existing user is never changed. Log in with that e-mail, change the password in the web, then **delete both `ADMIN_*` lines** (with only one of them set the server logs a warning) and `sudo systemctl restart fleet-server`.
 - **Manual** with `fleet-server create-user` (more operators or viewers; the password is read from stdin). `systemd-run` runs it as `fleet` with the same environment file as the service:
   ```bash
   read -rs PW && printf '%s\n' "$PW" | sudo systemd-run --pipe --wait --quiet --uid=fleet \
     -p EnvironmentFile=/etc/fleet-server/fleet-server.env \
-    /opt/fleet-server/fleet-server create-user --username ana --role operator; unset PW
+    /opt/fleet-server/fleet-server create-user --email ana@nextlogsrl.com --role operator; unset PW
   ```
   Roles: `operator` (commands, engine cut, configuration, users) or `viewer` (read only).
 - Then set the settings in the web: APN, command password, engine-cut speed limit.
@@ -324,7 +324,7 @@ Exports for a move: the SQL dump (`backup.sh`), CSV reports (`/api/reports/{kind
 
 - [ ] Only 80, 443 and 5023 forwarded on the router and open in firewalld; PostgreSQL listens on no TCP port (`listen_addresses = ''`); `fleet-server` HTTP only on `127.0.0.1:8080`.
 - [ ] SELinux enforcing (`getenforce`); only `httpd_can_network_connect` changed.
-- [ ] `/etc/fleet-server/fleet-server.env` and `backup.conf` are mode 0600; `FLEET_ADMIN_PASSWORD` removed after the first login.
+- [ ] `/etc/fleet-server/fleet-server.env` and `backup.conf` are mode 0600; `ADMIN_EMAIL` / `ADMIN_PASSWORD` removed after the first login.
 - [ ] Strong passwords for every web user (`openssl rand -base64 24`).
 - [ ] Vendor platform gps16888 password `123456` changed and devices moved off it ([`../docs/rollout.md`](../docs/rollout.md)); device command password `000000` changed if the firmware allows it.
 - [ ] SIM phone numbers not published.

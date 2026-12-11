@@ -40,9 +40,9 @@ enum Cmd {
     Migrate,
     /// Creates a user; reads the password from stdin.
     CreateUser {
-        /// Username (3-32 letters, digits, '.', '_' or '-').
+        /// Login e-mail (stored in lower case).
         #[arg(long)]
-        username: String,
+        email: String,
         /// Role.
         #[arg(long, value_enum)]
         role: RoleArg,
@@ -136,7 +136,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             connect(&config).await?;
             println!("migrations applied");
         }
-        Cmd::CreateUser { username, role } => {
+        Cmd::CreateUser { email, role } => {
             let mut password = String::new();
             std::io::stdin().lock().read_line(&mut password)?;
             let password = password.trim_end_matches(['\r', '\n']);
@@ -145,8 +145,8 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 RoleArg::Operator => Role::Operator,
                 RoleArg::Viewer => Role::Viewer,
             };
-            let user = server::admin::create_user(&store, &username, password, role).await?;
-            println!("created user {} ({})", user.username, user.role);
+            let user = server::admin::create_user(&store, &email, password, role).await?;
+            println!("created user {} ({})", user.email, user.role);
         }
         Cmd::Reprocess { from, to } => {
             let store = connect(&config).await?;
@@ -184,8 +184,19 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    let cli = Cli::parse();
+    // Before logging starts, so RUST_LOG may come from the file too.
+    let env_file = server::envfile::load();
     init_logging();
-    match run(Cli::parse()).await {
+    match env_file {
+        Ok(Some(path)) => tracing::info!(file = %path.display(), "environment file loaded"),
+        Ok(None) => {}
+        Err(e) => {
+            eprintln!("fleet-server: {e:#}");
+            return ExitCode::FAILURE;
+        }
+    }
+    match run(cli).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("fleet-server: {e:#}");

@@ -62,12 +62,12 @@ pub(crate) async fn ack(
 ) -> ApiResult<Json<Event>> {
     let event = state
         .store
-        .acknowledge_event(id, op.username(), Utc::now())
+        .acknowledge_event(id, op.email(), Utc::now())
         .await?
         .ok_or_else(|| ApiError::not_found("event"))?;
     audit::record(
         &state.store,
-        Some(op.username()),
+        Some(op.email()),
         "event.ack",
         Some(format!("event:{id}")),
         json!({"device_id": event.device_id, "type": event.event_type}),

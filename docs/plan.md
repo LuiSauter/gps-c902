@@ -100,7 +100,10 @@ Modules talk through in-process `tokio` channels. If we ever need to split the b
 Cargo.toml                 workspace
 crates/
   gt06/                    protocol: frame codec, CRC, packet types, encoders, typed commands (pure)
-  server/                  fleet-server binary: gateway, pipeline, api, web serving
+  gateway/                 device TCP sessions, ACKs, command delivery, capture and tee modes
+  store/                   PostgreSQL schema, migrations, repository
+  rules/                   pure business logic: alarms, geofences, overspeed, trips, reports
+  server/                  fleet-server binary: wires gateway + store + rules, pipeline, api, web serving
   simulator/               emulates C902 devices (tests, load, demos without a vehicle)
 migrations/                sqlx migrations
 web/                       React + TypeScript app

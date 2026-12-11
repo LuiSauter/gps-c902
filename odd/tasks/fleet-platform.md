@@ -21,7 +21,7 @@ Plan: `docs/plan.md`. Device reference and feature IDs F01–F48: `docs/c902-dev
 | T1 | Field validation: T1a bench test, T1b vehicle test (capture mode + test script) | S1, S3 | inline | — |
 | T2 | Protocol crate `gt06` + simulator | S1, S2, S3 | worker | 9d1d2b5, e8c1445 |
 | T3 | Gateway crate `crates/gateway` (sessions, ACKs, capture mode, command delivery, tee mode) | S2, S3, S4 | worker | — |
-| T4 | Storage `crates/store` (worker); decoding pipeline in `crates/server` | S1, S3, S4 | worker | — |
+| T4 | Storage `crates/store` (worker); decoding pipeline in `crates/server` | S1, S3, S4 | worker | store: see git log `feat(store)` |
 | T5 | Commands, remote configuration, automatic config profile | S1, S3 | inline | — |
 | T6 | Alarms and rules (geofence, overspeed, geocoding, engine hours) | S1, S3 | inline | — |
 | T7 | Notifications (browser push + in-app) | S1, S6 | inline | — |
@@ -56,3 +56,5 @@ Routes are defaults. Each task is re-evaluated against the delegation triggers w
 - **L14** "Aun no conectamos el dispositivo a un automovil, pero lo haremos luego." → T1 split into T1a (bench, 12 V supply) and T1b (vehicle, after installation). T2 moves first because it needs no device.
 - **L15** "Comienza a desarrollarlo por favor, hazlo completamente!" → plan approved (S7 lifted). Decisions while starting: D13 no PostGIS/Timescale (local PostgreSQL 14 has no PostGIS; plain PostgreSQL + `geo` crate), runtime-checked sqlx queries, D14 API contract `docs/api.md`, D15 Spanish UI copy. T2 (worker) and T11 (worker, mock mode against `docs/api.md`) run in parallel on disjoint surfaces.
 - **L16** "inicia varios workers para terminarlo antes" → parallel workers on disjoint surfaces: web/, crates/store, crates/rules, deploy+docs, then crates/gateway. Layout adds `crates/store`, `crates/rules`, `crates/gateway`; `crates/server` wires them. T2 finding: the "Already in the state…" reply ending `F3 0D 0D 0A` is valid (CRC 0xF30D), not a typo.
+- **L17** T13/T8/T1 docs and deploy delivered (`feat(deploy)` d8e6c48). Pending: the environment template file in deploy/ is blocked by the safety policy for sensitive paths; not worked around; needs the user. Unverified without Docker/Caddy: compose up, image build, Caddy runtime.
+- **L18** T4 store delivered (23 tests verified). Decisions for the server task: default `center_numbers` is empty; reprocess must upsert positions/status (decoded fields) and keep events/acks; `DELETE /api/devices/{id}` answers 409 `device_has_history` when the device has positions (no silent history loss); `from`/`to` are half-open [from, to).

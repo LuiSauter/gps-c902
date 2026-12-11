@@ -1,0 +1,14 @@
+# Daily backup of the fleet database (deploy/backup.sh).
+# Install: see deploy/README.md "Backups". Adjust the paths if the repository is not in /opt/gps-c902.
+[Unit]
+Description=Fleet platform: PostgreSQL backup with off-site copy
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# BACKUP_DIR, RCLONE_REMOTE, HEALTHCHECK_PING_URL, PG_MODE ... (see deploy/backup.env.example)
+EnvironmentFile=/etc/fleet-server/backup.env
+ExecStart=/opt/gps-c902/deploy/backup.sh
+Nice=10
+IOSchedulingClass=idle

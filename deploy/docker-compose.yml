@@ -1,0 +1,97 @@
+# Fleet platform on the office server: PostgreSQL + fleet-server + Caddy.
+# Run from deploy/:   cp .env.example .env   (edit it)   then   docker compose up -d
+# Runtime contract: docs/config.md. Install guide: deploy/README.md.
+
+name: fleet
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fleet}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: ${POSTGRES_DB:-fleet}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # No `ports:`. PostgreSQL is only reachable on the internal `backend` network.
+    networks:
+      - backend
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    logging: *default-logging
+
+  fleet-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        VITE_MAPTILER_KEY: ${VITE_MAPTILER_KEY:-}
+    image: fleet-server:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Built from the POSTGRES_* values unless FLEET_DATABASE_URL is set in .env.
+      FLEET_DATABASE_URL: ${FLEET_DATABASE_URL:-postgres://${POSTGRES_USER:-fleet}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-fleet}}
+    ports:
+      # Devices connect straight to the GT06 port (TCP, no proxy in between).
+      - "5023:5023"
+    expose:
+      # HTTP API / WebSocket / web app: internal only, Caddy proxies to it.
+      - "8080"
+    networks:
+      - backend
+      - edge
+    depends_on:
+      postgres:
+        condition: service_healthy
+    stop_grace_period: 30s
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    # HEALTHCHECK on /api/health comes from deploy/Dockerfile.
+    logging: *default-logging
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:-admin@nextlogsrl.com}
+      CADDY_UPSTREAM: fleet-server:8080
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - edge
+    depends_on:
+      - fleet-server
+    logging: *default-logging
+
+networks:
+  # PostgreSQL lives here; `internal` means no route to the outside world.
+  backend:
+    internal: true
+  # Caddy and fleet-server; fleet-server also needs outbound access (Nominatim, web push).
+  edge: {}
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

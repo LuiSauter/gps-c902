@@ -1,0 +1,10 @@
+# Runs fleet-restore-test.service every Sunday at 05:00, after the daily backup.
+[Unit]
+Description=Fleet platform: weekly restore test
+
+[Timer]
+OnCalendar=Sun *-*-* 05:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

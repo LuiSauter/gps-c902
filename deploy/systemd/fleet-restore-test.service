@@ -1,0 +1,11 @@
+# Weekly restore test of the newest backup into a scratch database (deploy/restore-test.sh).
+[Unit]
+Description=Fleet platform: restore test of the newest backup
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/fleet-server/backup.env
+ExecStart=/opt/gps-c902/deploy/restore-test.sh
+Nice=10
+IOSchedulingClass=idle

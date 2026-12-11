@@ -1,0 +1,6 @@
+# Cron alternative to the systemd timers (use one or the other, not both).
+# Install as root: sudo crontab -e   and paste these lines (adjust paths and the remote).
+# m  h  dom mon dow  command
+30 3  *   *   *    RCLONE_REMOTE=offsite:nextlog-fleet-backups /opt/gps-c902/deploy/backup.sh >/dev/null 2>&1
+0  5  *   *   0    /opt/gps-c902/deploy/restore-test.sh >/dev/null 2>&1
+# Output goes to /var/backups/fleet/backup.log and restore-test.log; failures exit non-zero.

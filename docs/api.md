@@ -211,3 +211,30 @@ The server pushes JSON messages:
 ```
 
 The client sends nothing; it reconnects with backoff and refetches lists after reconnecting or on `resync`.
+
+## Implementation notes
+
+Interpretations the server makes where this contract leaves room. The web relies on them; change them here first.
+
+**API layer (`crates/api`)**
+
+- **`online`** in `Device` and `device` messages comes from the gateway's live session table, not from the database. `GET /api/health` counts the same sessions.
+- **Errors:** a body that is not a JSON object, has bad syntax or wrong field types is `400 invalid_request`; a non-numeric `{id}` and any unknown `/api` path or method are `404 not_found`. A database constraint without a specific code is `409 conflict`; database-side validation is `422 validation_failed`; anything unexpected is `500 internal_error` (cause logged, never sent). The database being down makes `GET /api/health` answer `503 internal_error`.
+- **Push without VAPID keys:** `GET /api/push/vapid-public-key`, `POST` and `DELETE /api/push/subscribe` answer `404 not_found`; the web treats that as "notifications not configured".
+- **Command password for viewers:** `GET /api/settings` omits `command_password`, and every `Command.text` a viewer receives (lists, `GET /api/commands/{id}`, live `command` messages) shows `DYD`, `HFYD` and `DWXX` passwords as `******`. Audit entries are always masked.
+- **`apply_profile`** queues 12 commands in this order: `set_timer`, `set_alarm` for vibration, power_cut, acc_on, acc_off and sos, `set_center_numbers` (an empty list sends `CENTER,D#`), `set_v3`, `set_ext_voltage_report`, `set_iccid_report`, `set_jammer`, `set_timezone`. It answers `202` with the **first** command; the rest appear in `GET /api/devices/{id}/commands` and on the live stream. `overspeed_kmh` is a server rule and sends nothing.
+- **Profile `PATCH`:** a never-applied profile only changes the stored profile (it is sent on the device's first login). An applied profile re-queues only the settings whose device text changed.
+- **`set_alarm`:** `mode` is optional (default `gprs`). `power_cut` also accepts `detect_secs` and `min_charge_secs` (`POWERALM` T1/T2; defaults 5 s and 300 s, to be confirmed in field test T1).
+- **Field limits:** device and geofence `name` 1–100 characters (create and edit trim surrounding spaces); geofence `color` `#rrggbb`; center numbers: up to 3, optional `+` and 6–15 digits; `timer_acc_on_secs` 5–60, `timer_acc_off_secs` 5–1800, `overspeed_kmh` 1–250 or `null`; `timezone` `E|W,hours,minutes`; usernames 3–32 letters, digits, `.`, `_` or `-`; `GET /api/events` returns at most 500 rows; `GET /api/devices/{id}/commands` the latest 100. `GET /api/devices/{id}/setup-sms` answers `422 validation_failed` (`apn`) until the APN is set in the settings.
+- **User rules:** an operator cannot delete themself (`cannot_delete_self`); the last operator can be neither deleted nor demoted (`last_operator`). Changing another user's password ends that user's sessions. Sessions last 30 days and slide while used.
+- **Login rate limit:** 5 attempts per minute per client IP **and** username (case-insensitive). The IP is the last `X-Forwarded-For` entry (set by Caddy), else the TCP peer. `429 rate_limited` carries `Retry-After`; a successful login clears the counter.
+- **Report file names** use dates in Bolivia time; the `to` date is the last day included in the half-open range.
+
+**Server (`crates/server`)**
+
+- **Command lifecycle:** `pending` → `sent` (when the `0x80` frame is written) → `acknowledged`, or `failed` when the device reply contains `error`, `fail`, `invalid` or `wrong`, or when no reply arrives within `FLEET_COMMAND_TIMEOUT_SECS`. The firmware's "Already in the state…" replies count as `acknowledged` but create no `fuel_cut` / `fuel_restore` event. Commands left `sent` by a stopped server are `failed` on the next start. The live `pending` message is always published before `sent`.
+- **Profile applied:** queueing the profile sets `profile_applied_at`; when the device has acknowledged the last outstanding profile command, the server sets it again to that time and publishes `device_updated`.
+- **`device_offline`** events are created when a device's session ends (closed, idle timeout, kicked), not when the server itself shuts down or a new login replaces the session.
+- **Unknown IMEIs** still get ACKs and their raw packets are kept, but no position, status or event is stored until the device is registered; registering it takes effect without a reconnect.
+- **Addresses** (`Position.address`) are filled in the background for the latest position of each device and for event positions, so a fresh position usually arrives with `address: null`.
+- **`GET /metrics`** (Prometheus text, no session) is served on the same listener; Caddy hides it from the internet.

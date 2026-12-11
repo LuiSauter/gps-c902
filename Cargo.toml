@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/gt06", "crates/simulator"]
+members = ["crates/gt06", "crates/simulator", "crates/gateway"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,10 +11,12 @@ publish = false
 
 [workspace.dependencies]
 gt06 = { path = "crates/gt06" }
+simulator = { path = "crates/simulator" }
 crc = "3.4"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "io-util", "sync"] }
 clap = { version = "4", features = ["derive"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 proptest = "1"

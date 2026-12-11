@@ -1,0 +1,47 @@
+# Fleet tracking platform for the dimax C902 (Rust)
+
+A Rust backend, apps and tooling covering every C902 feature for a 100-device fleet, portable to another backend.
+Plan: `docs/plan.md`. Device reference and feature IDs F01–F48: `docs/c902-device.md`.
+
+## Specs
+
+- **S1** "Todas las funcionalidades que ofrece este dispositivo gps quiero que esten en el plan de desarrollo." Every feature F01–F48 in `docs/c902-device.md` §3 maps to at least one task (`docs/plan.md` §7).
+- **S2** "Prefiero RUST!" The backend (gateway, worker, api, tooling) is written in Rust.
+- **S3** "Todo esto puede gestionarse desde nuestro backend?" Device data, alarms and commands go through our own backend. Voice-only features (listening, SOS call) and first-time SMS setup are the documented exceptions.
+- **S4** "si hago este backend y hago la conexion de estos dispositivos (100) lo podre pasar a otro backend?" The 100 devices can move to another backend: our own domain, a fixed port, raw packets kept, data exports, tee mode (`docs/plan.md` §9).
+- **S5** "Necesito que arranques con la planificacion completa!" The full plan exists as `docs/plan.md`, `docs/c902-device.md` and this document.
+
+## Tasks
+
+| ID | Task | Specs | Route | Commit |
+|----|------|-------|-------|--------|
+| T0 | Planning documents | S1, S2, S3, S4, S5 | inline | uncommitted |
+| T1 | Field validation on the real device (capture server + test script) | S1, S3 | inline | — |
+| T2 | Protocol crate `gt06` + simulator | S1, S2, S3 | inline | — |
+| T3 | Gateway (sessions, ACKs, raw capture, command delivery, tee mode) | S2, S3, S4 | inline | — |
+| T4 | Storage and decoding pipeline | S1, S3, S4 | inline | — |
+| T5 | Commands and remote configuration | S1, S3 | inline | — |
+| T6 | Alarms and rules (geofence, overspeed, geocoding, engine hours) | S1, S3 | inline | — |
+| T7 | Notifications | S1, S3 | inline | — |
+| T8 | Bulk provisioning CLI | S1, S3, S4 | inline | — |
+| T9 | API and real time | S2, S3 | inline | — |
+| T10 | Reports | S1 | inline | — |
+| T11 | Web app | S1 | re-evaluate (writer rule) | — |
+| T12 | Mobile app (PWA first) | S1 | re-evaluate (writer rule) | — |
+| T13 | Operations, security, migration drill | S4 | inline | — |
+
+Routes are defaults. Each task is re-evaluated against the delegation triggers when it starts. Blocker: T1 needs decision D1 (server and domain, `docs/plan.md` §11).
+
+## Log
+
+- **L1** (original request) "Acabo de comprar este dispositivo gps c902 para el rastreo de vehiculos. analizalo bien a detalle y tecnicamente por favor. Aqui estana las imagenes y pdf /device/"
+  - Analysis delivered: datasheet, protocol PDF and photos. Every valid protocol example passes the CRC check; the corrupt page-11 example and the other errata are recorded in `docs/c902-device.md`.
+- **L2** "Cual es la mejor tecnlogia para todo esto?"
+- **L3** "cuales son todas las funcionalidades de este gps?"
+- **L4** "Dame un listado de todo lo que ofrece este dispositivo, no lo expliques tecnicamente, quiero mostrarlo al CEO"
+- **L5** "Todo esto puede gestionarse desde nuestro backend?" → S3
+- **L6** "Que es mejor RUST o GO para este proyecto?" → recommended Go
+- **L7** "Prefiero RUST!" → S2. Decision: Rust backend with our own GT06 gateway instead of Traccar, because the user wants to own the device connection. Traccar stays the migration and fallback target (S4).
+- **L8** "Todas las funcionalidades que ofrece este dispositivo gps quiero que esten en el plan de desarrollo. Una pregunta, si hago este backend y hago la conexion de estos dispositivos (100) lo podre pasar a otro backend?" → S1, S4
+- **L9** "Necesito que arranques con la planificacion completa!" → S5. T0 written: `docs/plan.md`, `docs/c902-device.md`, this document.
+- **L10** "Si si, tenemos un servidor propio en mi oficina con una ip publica y un subdomain que aun no cree para este proyecto, pero luego voy a crear gps.nextlogsrl.com pero no entiendo para que necesitas todo eso." → D1: own office server with a public IP; domain `gps.nextlogsrl.com` (DNS record not created yet). T1 stays blocked until the DNS record exists and TCP port 5023 is forwarded to the server. T2 started (approved).

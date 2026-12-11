@@ -2,10 +2,29 @@
 
 use chrono::{DateTime, Duration, Utc};
 
+use sqlx::{FromRow, Row};
+
 use crate::{
     DeviceStatus, NewPosition, NewRawPacket, NewStatus, Position, RawCursor, RawPacket, Result,
-    Store,
+    Store, Upserted,
 };
+
+/// Decoded position columns rewritten by [`Store::upsert_position`]. `server_time`
+/// (arrival) and a stored `address` are kept.
+const POSITION_UPSERT_SET: &str = "
+    lat = EXCLUDED.lat, lon = EXCLUDED.lon, speed_kmh = EXCLUDED.speed_kmh,
+    course = EXCLUDED.course, satellites = EXCLUDED.satellites, valid_fix = EXCLUDED.valid_fix,
+    source = EXCLUDED.source, acc = EXCLUDED.acc, mileage_km = EXCLUDED.mileage_km,
+    reupload = EXCLUDED.reupload, upload_mode = EXCLUDED.upload_mode, mcc = EXCLUDED.mcc,
+    mnc = EXCLUDED.mnc, lac = EXCLUDED.lac, cell_id = EXCLUDED.cell_id,
+    address = COALESCE(EXCLUDED.address, positions.address)";
+
+/// Decoded status columns rewritten by [`Store::upsert_status`].
+const STATUS_UPSERT_SET: &str = "
+    acc = EXCLUDED.acc, fuel_cut = EXCLUDED.fuel_cut, charging = EXCLUDED.charging,
+    gps_tracking = EXCLUDED.gps_tracking, armed = EXCLUDED.armed,
+    battery_level = EXCLUDED.battery_level, gsm_level = EXCLUDED.gsm_level,
+    external_voltage = EXCLUDED.external_voltage";
 
 const RAW_COLUMNS: &str = "id, imei, received_at, remote_addr, direction, bytes, decoded, error";
 
@@ -157,6 +176,59 @@ impl Store {
         Ok(position)
     }
 
+    /// Stores a position or, when its `(device_id, device_time, serial)` key
+    /// exists, rewrites the decoded fields of that row (reprocess after a
+    /// parser fix, decision L18). The row id, `server_time` and a stored
+    /// address are kept, so events and acknowledgements stay untouched.
+    pub async fn upsert_position(&self, p: &NewPosition) -> Result<Upserted<Position>> {
+        let row = sqlx::query(&format!(
+            "INSERT INTO positions (device_id, device_time, server_time, lat, lon, speed_kmh, course,
+                 satellites, valid_fix, source, acc, mileage_km, reupload, upload_mode, mcc, mnc, lac,
+                 cell_id, address, serial)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
+                     $19, $20)
+             ON CONFLICT ON CONSTRAINT positions_idempotency_key DO UPDATE SET {POSITION_UPSERT_SET}
+             RETURNING *, (xmax = 0) AS inserted"
+        ))
+        .bind(p.device_id)
+        .bind(p.device_time)
+        .bind(p.server_time)
+        .bind(p.lat)
+        .bind(p.lon)
+        .bind(p.speed_kmh)
+        .bind(p.course)
+        .bind(p.satellites)
+        .bind(p.valid_fix)
+        .bind(p.source)
+        .bind(p.acc)
+        .bind(p.mileage_km)
+        .bind(p.reupload)
+        .bind(p.upload_mode)
+        .bind(p.mcc)
+        .bind(p.mnc)
+        .bind(p.lac)
+        .bind(p.cell_id)
+        .bind(&p.address)
+        .bind(p.serial)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Upserted {
+            row: Position::from_row(&row)?,
+            inserted: row.try_get("inserted")?,
+        })
+    }
+
+    /// `true` when the device has at least one stored position (its history;
+    /// `DELETE /api/devices/{id}` refuses such devices, decision L18).
+    pub async fn device_has_positions(&self, device_id: i64) -> Result<bool> {
+        let exists =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM positions WHERE device_id = $1)")
+                .bind(device_id)
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(exists)
+    }
+
     /// Positions of a device with `device_time` in `[from, to)`, ordered by
     /// device time (design rule 3), so re-uploaded points fall into place.
     pub async fn positions(
@@ -242,6 +314,37 @@ impl Store {
         .fetch_optional(&self.pool)
         .await?;
         Ok(status)
+    }
+
+    /// Stores a status or, when its `(device_id, time, alarm_code)` key exists,
+    /// rewrites the decoded fields of that row (reprocess, decision L18).
+    pub async fn upsert_status(&self, s: &NewStatus) -> Result<Upserted<DeviceStatus>> {
+        let row = sqlx::query(&format!(
+            "WITH s AS (
+                 INSERT INTO device_status (device_id, time, acc, fuel_cut, charging, gps_tracking,
+                     armed, battery_level, gsm_level, external_voltage, alarm_code)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                 ON CONFLICT (device_id, time, (COALESCE(alarm_code, -1))) DO UPDATE SET {STATUS_UPSERT_SET}
+                 RETURNING *, (xmax = 0) AS inserted)
+             SELECT {STATUS_COLUMNS}, s.inserted FROM s JOIN devices d ON d.id = s.device_id"
+        ))
+        .bind(s.device_id)
+        .bind(s.time)
+        .bind(s.acc)
+        .bind(s.fuel_cut)
+        .bind(s.charging)
+        .bind(s.gps_tracking)
+        .bind(s.armed)
+        .bind(s.battery_level)
+        .bind(s.gsm_level)
+        .bind(s.external_voltage)
+        .bind(s.alarm_code)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Upserted {
+            row: DeviceStatus::from_row(&row)?,
+            inserted: row.try_get("inserted")?,
+        })
     }
 
     /// The newest status of a device. When the row has no external voltage,

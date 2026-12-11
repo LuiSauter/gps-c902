@@ -507,6 +507,14 @@ pub struct NewPosition {
     pub serial: i32,
 }
 
+/// Result of an upsert: the stored row and whether it was new.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Upserted<T> {
+    pub row: T,
+    /// `true` when the row was inserted, `false` when an existing row was updated.
+    pub inserted: bool,
+}
+
 // ------------------------------------------------------------------ status
 
 /// `DeviceStatus` model.

@@ -186,7 +186,7 @@ T2 does not need the device at all. It is built on the vendor examples and the s
 
 ### T4: Storage and decoding pipeline (M): M1
 
-- Schema: users, vehicles, devices (IMEI, ICCID, SIM phone, vehicle, config profile), raw_packets, positions (device time, server time, PostGIS point, speed, course, satellites, fix, ACC, mileage, cell, re-upload flag, GPS/LBS source), device_status, events, commands, geofences, rules, push_subscriptions.
+- Schema: users, vehicles, devices (IMEI, ICCID, SIM phone, vehicle, config profile), raw_packets, positions (device time, server time, lat/lon, speed, course, satellites, fix, ACC, mileage, cell, re-upload flag, GPS/LBS source), device_status, events, commands, geofences, rules, push_subscriptions.
 - Idempotent inserts keyed by IMEI + device time + serial. A `reprocess` command rebuilds everything from raw packets.
 - LBS fallback position from OpenCellID data for MCC 736.
 

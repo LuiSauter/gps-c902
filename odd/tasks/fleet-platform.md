@@ -12,6 +12,8 @@ Plan: `docs/plan.md`. Device reference and feature IDs F01–F48: `docs/c902-dev
 - **S5** "Necesito que arranques con la planificacion completa!" The full plan exists as `docs/plan.md`, `docs/c902-device.md` and this document.
 - **S6** "Solo quiero desarrollar algo rapido con todas las funcionalidades que ofrece el c902, con rust, solo web." One Rust server binary plus a web app; no native mobile app, no extra notification channels (`docs/plan.md` §2, D4, D5, D12).
 - **S8** "Quita todo lo referente a docker por favor" No Docker anywhere: native systemd install on the office server (AlmaLinux), local testing natively on the user's MacBook Air M3.
+- **S9** "No quiero ver ningun dato de pruebas en el proyecto por favor" No demo or fake data in the product: remove the web mock mode and any seed data; automated tests keep temporary data that is dropped after each run.
+- **S10** "desde el .env se cree un usuario administrador admin_email y admin_password" The first admin is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when it does not exist (never overwritten afterwards); every user logs in with email + password.
 - **S7** "No implementes aun, terminemos de definir el plan!" No implementation until the user approves the plan.
 
 ## Tasks
@@ -64,3 +66,4 @@ Routes are defaults. Each task is re-evaluated against the delegation triggers w
 - **L21** "Quita todo lo referente a docker por favor" → S8. Docker removed; native systemd deployment.
 - **L22** Server OS "Otro Linux" then "Tiene almalinux, pero mi laptop es macbook air m3 ahi quiero hacer las pruebas." → install guide for AlmaLinux 9 (dnf, firewalld, SELinux); local test guide for macOS (Apple Silicon) with native PostgreSQL, cargo and npm.
 - **L23** T3 gateway delivered (workspace tests verified; 1,000 simulated devices, ACK max under 3 ms).
+- **L24** "No quiero ver ningun dato de pruebas en el proyecto por favor, ademas te voy a pedir que desde el .env se cree un usuario administrador admin_email y admin_password" + answers: "Demo y datos falsos (Recomendado)", "Sí, todos con email", "ADMIN_EMAIL / ADMIN_PASSWORD", "No tocarla" → S9, S10. Follow-up task after the server worker: email login, ADMIN_* bootstrap, remove web mock mode.

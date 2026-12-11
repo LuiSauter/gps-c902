@@ -52,7 +52,7 @@ Each milestone ends with something usable on the real fleet. Sizes are relative 
 C902 ×100 (Entel / Tigo / Viva)
    │ TCP GT06, port 5023
    ▼
-gps.nextlogsrl.com ── office router (static IP) ── forwards 5023 and 443 to the office server
+gps.nextlogsrl.com ── office router (static IP) ── forwards 5023, 443 and 80 to the office server
                                                       │
 ┌─────────────────────────── fleet-server (one Rust binary) ───────────────────────────┐
 │ gateway     TCP sessions, ACK login/heartbeat first, raw capture, command delivery   │
@@ -314,7 +314,7 @@ Every device feature maps to at least one task.
 **Security**
 - GT06 has no authentication or encryption. Mitigations: an IMEI allowlist, quarantine for unknown IMEIs, plausibility filters (impossible jumps or speeds), connection limits per IP.
 - The web is exposed to the internet: HTTPS only (Caddy), strong passwords, login rate limiting, audit log for commands and configuration.
-- Only ports 443 and 5023 are open on the router. PostgreSQL is never exposed.
+- Only ports 80 (certificate validation and redirect), 443 and 5023 are open on the router. PostgreSQL is never exposed. See [`config.md`](config.md).
 - Change default passwords: vendor platform `123456`, and the command password `000000` if the firmware allows it.
 - Data-only SIMs, or SIM numbers that are never published.
 

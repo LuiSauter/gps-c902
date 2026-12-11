@@ -134,7 +134,7 @@ fn clear_cookie(secure: bool) -> HeaderValue {
 }
 
 /// Validates a new password (`422 validation_failed`, field `password`).
-pub(crate) fn check_password(password: &str) -> ApiResult<()> {
+pub fn check_password(password: &str) -> ApiResult<()> {
     if password.chars().count() < MIN_PASSWORD_LEN {
         return Err(ApiError::validation(
             "password",
@@ -145,7 +145,7 @@ pub(crate) fn check_password(password: &str) -> ApiResult<()> {
 }
 
 /// Validates a username: 3–32 letters, digits, `.`, `_` or `-`.
-pub(crate) fn check_username(username: &str) -> ApiResult<()> {
+pub fn check_username(username: &str) -> ApiResult<()> {
     let valid = (3..=32).contains(&username.len())
         && username
             .bytes()

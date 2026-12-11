@@ -1,6 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/gt06", "crates/simulator", "crates/gateway"]
+members = [
+    "crates/gt06",
+    "crates/simulator",
+    "crates/gateway",
+    "crates/store",
+    "crates/rules",
+    "crates/api",
+    "crates/server",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,17 +18,45 @@ license = "UNLICENSED"
 publish = false
 
 [workspace.dependencies]
+# Workspace crates
 gt06 = { path = "crates/gt06" }
 simulator = { path = "crates/simulator" }
+gateway = { path = "crates/gateway" }
+store = { path = "crates/store" }
+rules = { path = "crates/rules" }
+api = { path = "crates/api" }
+
+# Shared third-party dependencies
+anyhow = "1"
+argon2 = { version = "0.5", features = ["std"] }
+async-trait = "0.1"
+axum = { version = "0.8", features = ["ws"] }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+clap = { version = "4", features = ["derive"] }
 crc = "3.4"
+csv = "1.3"
+futures-util = "0.3"
+hex = "0.4"
+http-body-util = "0.1"
+openssl = "0.10"
+proptest = "1"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "http2"] }
+rust_xlsxwriter = { version = "0.105", default-features = false, features = ["chrono"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres"] }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "io-util", "sync"] }
-clap = { version = "4", features = ["derive"] }
+tokio-tungstenite = "0.26"
 tokio-util = { version = "0.7", features = ["rt"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["fs", "set-header"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-proptest = "1"
-hex = "0.4"
+web-push = { version = "0.11", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -28,3 +64,9 @@ unsafe_code = "forbid"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# Password hashing is deliberately slow; keep debug builds and tests fast.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3

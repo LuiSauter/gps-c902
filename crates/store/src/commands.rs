@@ -140,6 +140,37 @@ impl Store {
         Ok(command)
     }
 
+    /// Fails every `sent` command with `error` and returns them. Called on
+    /// server start: replies to commands sent by a previous process can no
+    /// longer be matched (the gateway's reply waiters are gone).
+    pub async fn fail_sent_commands(&self, error: &str) -> Result<Vec<Command>> {
+        let commands = sqlx::query_as::<_, Command>(&format!(
+            "UPDATE commands SET status = $1, error = $2
+             WHERE status = 'sent' RETURNING {COMMAND_COLUMNS}"
+        ))
+        .bind(CommandStatus::Failed)
+        .bind(error)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(commands)
+    }
+
+    /// Number of commands per status (every status, zero included), for
+    /// `/metrics`.
+    pub async fn count_commands_by_status(&self) -> Result<Vec<(CommandStatus, i64)>> {
+        let rows: Vec<(CommandStatus, i64)> =
+            sqlx::query_as("SELECT status, count(*) FROM commands GROUP BY status")
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(CommandStatus::ALL
+            .iter()
+            .map(|s| {
+                let n = rows.iter().find(|(r, _)| r == s).map_or(0, |(_, n)| *n);
+                (*s, n)
+            })
+            .collect())
+    }
+
     /// Expires pending commands whose `expires_at` is at or before `now` and
     /// returns them (for live updates).
     pub async fn expire_commands(&self, now: DateTime<Utc>) -> Result<Vec<Command>> {

@@ -48,7 +48,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 pub use auth::{
     AuthUser, LoginRateLimit, MIN_PASSWORD_LEN, Operator, PasswordHashError, SESSION_COOKIE,
-    SESSION_TTL, bootstrap_admin, hash_password, verify_password,
+    SESSION_TTL, bootstrap_admin, check_password, check_username, hash_password, verify_password,
 };
 pub use bus::{CommandBus, GatewayStatus, NoGateway, NoopCommandBus};
 pub use commands::{
@@ -56,6 +56,7 @@ pub use commands::{
     mask_command_text, plan_command, profile_commands, queue_commands, queue_profile,
     validate_profile,
 };
+pub use devices::present as present_device;
 pub use error::{ApiError, ApiResult};
 pub use live::{DEFAULT_LIVE_CAPACITY, DeviceDeleted, DeviceLive, LiveHub, LiveMessage};
 pub use push::{PushError, PushReport, PushSender, VapidConfig, push_payload};

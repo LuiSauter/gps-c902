@@ -276,6 +276,35 @@ impl Store {
         Ok(entry)
     }
 
+    /// Like [`Store::quarantine_packet`], but only while the IMEI is not
+    /// registered (`None` otherwise). The check and the write are one
+    /// statement, so a packet processed while the device is being registered
+    /// does not put a registered IMEI back into the quarantine.
+    pub async fn quarantine_unregistered_packet(
+        &self,
+        imei: &str,
+        remote_addr: Option<&str>,
+        at: DateTime<Utc>,
+    ) -> Result<Option<QuarantineEntry>> {
+        let entry = sqlx::query_as::<_, QuarantineEntry>(
+            "INSERT INTO quarantine (imei, first_seen, last_seen, packet_count, remote_addr)
+             SELECT $1, $2, $2, 1, $3
+              WHERE NOT EXISTS (SELECT 1 FROM devices WHERE imei = $1)
+             ON CONFLICT (imei) DO UPDATE SET
+                 first_seen = LEAST(quarantine.first_seen, EXCLUDED.first_seen),
+                 last_seen = GREATEST(quarantine.last_seen, EXCLUDED.last_seen),
+                 packet_count = quarantine.packet_count + 1,
+                 remote_addr = COALESCE(EXCLUDED.remote_addr, quarantine.remote_addr)
+             RETURNING imei, first_seen, last_seen, packet_count, remote_addr",
+        )
+        .bind(imei)
+        .bind(at)
+        .bind(remote_addr)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(entry)
+    }
+
     /// Quarantined IMEIs, most recently seen first.
     pub async fn list_quarantine(&self) -> Result<Vec<QuarantineEntry>> {
         let entries = sqlx::query_as::<_, QuarantineEntry>(

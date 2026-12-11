@@ -18,7 +18,7 @@ use crate::live::{DeviceDeleted, LiveMessage};
 use crate::{AppState, audit};
 
 /// The device as answered: `online` comes from the gateway session table.
-pub(crate) fn present(state: &AppState, mut device: Device) -> Device {
+pub fn present(state: &AppState, mut device: Device) -> Device {
     device.online = state.gateway.is_online(&device.imei);
     device
 }

@@ -456,7 +456,7 @@ pub fn validate_profile(profile: &ConfigProfile) -> ApiResult<()> {
 }
 
 /// Stores planned commands as `pending` for a device and, for each one,
-/// calls the [`crate::CommandBus`], publishes a `command` live message and
+/// publishes a `command` live message, calls the [`crate::CommandBus`] and
 /// audits it (`extra` is merged into the audit details).
 pub async fn queue_commands(
     state: &AppState,
@@ -480,8 +480,10 @@ pub async fn queue_commands(
                 expires_at: now + state.config.command_expiry,
             })
             .await?;
-        state.commands.command_created(&command).await;
+        // Publish before the hand-off, so the `pending` message cannot arrive after the
+        // dispatcher's `sent` / `acknowledged` ones.
         state.live.publish(LiveMessage::Command(command.clone()));
+        state.commands.command_created(&command).await;
         let mut details = json!({
             "command_id": command.id,
             "type": command.kind,

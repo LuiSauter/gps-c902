@@ -3,7 +3,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { useEffect, useState, type RefObject } from 'react';
 import { MAPTILER_KEY } from '../api/runtime';
-import { LA_PAZ_CENTER, mapStyle } from './style';
+import { DEFAULT_CENTER, mapStyle } from './style';
 
 // MapLibre v6 locates its worker relative to its own module URL, which does not survive
 // bundling; point it at the worker file emitted by Vite instead.
@@ -12,7 +12,7 @@ maplibregl.setWorkerUrl(workerUrl);
 /** Creates a MapLibre map in the container; returns it once the style has loaded. */
 export function useMap(container: RefObject<HTMLDivElement | null>, opts: { zoom?: number; center?: [number, number] } = {}) {
   const [map, setMap] = useState<maplibregl.Map | null>(null);
-  const { zoom = 12, center = LA_PAZ_CENTER } = opts;
+  const { zoom = 12, center = DEFAULT_CENTER } = opts;
   useEffect(() => {
     if (!container.current) return;
     const m = new maplibregl.Map({

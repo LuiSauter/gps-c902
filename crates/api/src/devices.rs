@@ -271,9 +271,13 @@ pub(crate) async fn setup_sms(
         .map_err(|e| ApiError::validation("apn", e.to_string()))?;
     let port = u16::try_from(settings.server_port)
         .map_err(|_| ApiError::validation("server_port", "invalid server port"))?;
-    let server = gt06::Command::ServerDomain {
-        domain: settings.server_domain,
-        port,
+    // An IP address is sent as `SERVER,0,...`; a host name as `SERVER,1,...`.
+    let server = match settings.server_domain.trim().parse::<std::net::Ipv4Addr>() {
+        Ok(ip) => gt06::Command::ServerIp { ip, port },
+        Err(_) => gt06::Command::ServerDomain {
+            domain: settings.server_domain,
+            port,
+        },
     }
     .to_text()
     .map_err(|e| ApiError::validation("server_domain", e.to_string()))?;

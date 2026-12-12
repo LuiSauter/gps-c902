@@ -198,6 +198,39 @@ async fn setup_sms_uses_the_settings() {
     );
 }
 
+async fn setup_server_sms(server_domain: &str) -> Value {
+    let app = TestApp::new().await;
+    let op = app.operator().await;
+    let dev = app.device("860000000000001").await;
+    let res = app
+        .patch(
+            "/api/settings",
+            &op,
+            json!({"apn": "internet.entel.bo", "server_domain": server_domain, "server_port": 5023}),
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text());
+    let res = app.get(&format!("/api/devices/{dev}/setup-sms"), &op).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text());
+    res.json()["messages"][1].clone()
+}
+
+#[tokio::test]
+async fn setup_sms_uses_server_0_for_an_ip_address() {
+    assert_eq!(
+        setup_server_sms("181.115.20.7").await,
+        json!("SERVER,0,181.115.20.7,5023,0#")
+    );
+}
+
+#[tokio::test]
+async fn setup_sms_uses_server_1_for_a_domain() {
+    assert_eq!(
+        setup_server_sms("gps.example.bo").await,
+        json!("SERVER,1,gps.example.bo,5023,0#")
+    );
+}
+
 #[tokio::test]
 async fn positions_are_ordered_by_device_time_in_a_half_open_capped_range() {
     let app = TestApp::new().await;

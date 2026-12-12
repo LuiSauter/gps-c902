@@ -35,7 +35,7 @@ Plan: `docs/plan.md`. Device reference and feature IDs F01–F48: `docs/c902-dev
 | T10 | Reports | S1 | worker | 1e5bfe7, 036ed52 |
 | T11 | Web app (React + TypeScript) | S1, S6 | worker | 96879d7 (+ contract alignment) |
 | T12 | ~~Mobile app~~ dropped: web only (S6) | S6 | — | — |
-| T14 | Vehicle linking wizard in the web (S12) | S12, S1 | worker | — |
+| T14 | Vehicle linking wizard in the web (S12) | S12, S1 | worker | setup-sms fix + wizard commits |
 | T13 | Operations, security, migration drill | S4 | worker | 594dc70; drill pending (needs the server) |
 
 Order: M1 T2→T1a→T3→T4→T1b · M2 T9→T11→T5 · M3 T6→T7→T10 · M4 T8→T13 (`docs/plan.md` §1).
@@ -74,3 +74,4 @@ Routes are defaults. Each task is re-evaluated against the delegation triggers w
 - **L26** "Recuerda que el proyecto tiene que ser algo simple! Solo vamos a testear los gps!" + answer "Dejarlo como está (Recomendado)" → keep every built feature, add nothing new; README kept short and focused on testing the GPS (real C902 via router port forward to the Mac, optional simulator).
 - **L27** S9/S10/S11 delivered: demo mode removed (6f563d8), email login + ADMIN_EMAIL/ADMIN_PASSWORD + env file loading (5d960af), root README + env templates + git-ignored env files (7745fbf). Verified: 236 Rust tests, 79 web tests, build, and the README flow followed on localhost (login by email, device registered, simulator positions at La Paz received, web served). Open: F07 reply and T1 field test need the real device; T8 rollout and T13 drill need the office server. RDD was off (global), so no native review ran.
 - **L28** "Haz un guia intuitiva para vincular vehiculos nuevos por favor. es un diseño en la web funcional que sea facil de usar como para que cualuqiera entienda..." → S12, T14: wizard (vehicle → GPS → install → SMS → wait for connection → done), web-only plus a small setup-sms fix (SERVER,0 when the server address is an IP).
+- **L29** T14 delivered: wizard verified (96 web tests, typecheck, lint, build); setup SMS uses SERVER,0 for IP addresses (api tests ok). Three worker stalls were caused by the user's internet outage ("Continua por favor, ya tengo internet"). Not yet checked in a real browser against a real device.

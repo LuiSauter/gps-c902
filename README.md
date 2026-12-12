@@ -83,7 +83,7 @@ Open **http://localhost:5173** and log in with your `ADMIN_EMAIL` and `ADMIN_PAS
 
 ## 7. Register the GPS
 
-In the web: **Vehículos → Nuevo vehículo**. Enter the C902's IMEI (15 digits, printed on the device label), a name and the SIM phone number.
+In the web, press **Vincular vehículo** (on the map or on **Vehículos**). It guides you through every step: vehicle, IMEI (15 digits, printed on the device label) and SIM, wiring, the setup SMS, and waiting for the first position.
 
 Only registered IMEIs are shown in the app. Unknown devices are answered but kept apart.
 

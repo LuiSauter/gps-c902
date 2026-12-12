@@ -11,6 +11,7 @@ import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { UsersPage } from './pages/UsersPage';
 import { VehiclePage } from './pages/VehiclePage';
+import { LinkWizardRoute } from './wizard/WizardPage';
 
 export function App() {
   return (
@@ -24,6 +25,7 @@ export function App() {
         }
       >
         <Route index element={<LiveMapPage />} />
+        <Route path="vehicles/link" element={<LinkWizardRoute />} />
         <Route path="vehicles/:id" element={<VehiclePage />} />
         <Route path="history" element={<HistoryPage />} />
         <Route path="events" element={<EventsPage />} />

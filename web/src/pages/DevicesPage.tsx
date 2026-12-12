@@ -11,6 +11,7 @@ import { es } from '../i18n/es';
 import { isValidImei, parseDeviceImport, type ImportRow } from '../lib/csv';
 import { errorMessage } from '../lib/errors';
 import { useNow } from '../lib/useNow';
+import { LinkVehicleButton } from '../wizard/LinkVehicleButton';
 
 const emptyInput = (): DeviceInput => ({ imei: '', name: '', plate: '', sim_phone: '', operator: '', notes: '' });
 
@@ -186,10 +187,11 @@ export function DevicesPage() {
       <div className="page-head">
         <h1>{es.devices.title}</h1>
         <div className="btn-row">
+          <LinkVehicleButton />
           <button type="button" onClick={() => setImporting(true)}>
             {es.devices.import}
           </button>
-          <button type="button" className="btn-primary" onClick={() => setEditing('new')}>
+          <button type="button" onClick={() => setEditing('new')}>
             {es.devices.new}
           </button>
         </div>

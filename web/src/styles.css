@@ -939,3 +939,15 @@ tr.acked {
     font-size: 0.8rem;
   }
 }
+
+/* Entry point to the "Vincular vehículo" wizard (map side panel, Vehicles page). */
+.btn-link-vehicle {
+  min-height: 44px;
+  font-weight: 700;
+  justify-content: center;
+}
+.side-panel > .btn-link-vehicle {
+  display: flex;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}

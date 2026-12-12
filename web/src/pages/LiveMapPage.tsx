@@ -15,6 +15,7 @@ import { useNow } from '../lib/useNow';
 import { vehicleState } from '../lib/vehicle';
 import { createVehicleMarkerEl, updateVehicleMarkerEl } from '../map/markers';
 import { boundsOf, useMap } from '../map/useMap';
+import { LinkVehicleButton } from '../wizard/LinkVehicleButton';
 
 export function LiveMapPage() {
   const devices = useQuery({ queryKey: keys.devices, queryFn: api.devices });
@@ -91,6 +92,7 @@ export function LiveMapPage() {
   return (
     <div className={`split${panelOpen ? '' : ' panel-closed'}`}>
       <aside className="side-panel" aria-label={es.nav.panel}>
+        <LinkVehicleButton />
         <input
           className="search"
           type="search"

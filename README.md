@@ -137,4 +137,5 @@ The backend tests create their own temporary databases and delete them when they
 | API contract | [`docs/api.md`](docs/api.md) |
 | Configuration variables | [`docs/config.md`](docs/config.md) |
 | Bench and vehicle test | [`docs/field-test.md`](docs/field-test.md) |
+| Coolify deployment | [`deploy/coolify.md`](deploy/coolify.md) |
 | Server installation (AlmaLinux, later) | [`deploy/README.md`](deploy/README.md) |

@@ -29,6 +29,6 @@ curl -fsS https://gps.example.com/api/health
 nc -vz VPS_PUBLIC_IP 5023
 ```
 
-The first command checks the web route; the second checks the direct TCP port, not GPS login or positioning. After both work, sign in and use **Vincular vehículo** to generate the setup SMS. If the web domain is behind an HTTP-only CDN or proxy, use the VPS public IP or a DNS-only hostname for the tracker. The field test is complete when the first real position appears on the map.
+The first command checks the web route; the second checks the direct TCP port, not GPS login or positioning. After both work, sign in and set **Ajustes → Dominio del servidor** to the VPS public IP or a DNS-only tracker hostname. The wizard uses that setting for the `SERVER` SMS, independently of the web domain. Do not enter a web hostname that is behind an HTTP-only CDN or proxy. Then use **Vincular vehículo** to generate the setup SMS. The field test is complete when the first real position appears on the map.
 
 Reference: [Coolify Docker Compose documentation](https://coolify.io/docs/applications/builds/docker-compose).

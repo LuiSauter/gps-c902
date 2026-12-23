@@ -10,7 +10,7 @@ import { json, renderWizard, seed, stored } from './testing';
 vi.mock('./DoneMap', () => ({ DoneMap: () => null }));
 
 const device = makeDevice({ id: 5, online: false, last_position: null });
-const sms = { phone: '+59170000000', messages: ['APN,internet.tigo.bo#', 'SERVER,0,190.1.2.3,5023,0#'] };
+const sms = { phone: '+59170000000', messages: ['APN,internet.tigo.bo,,#', 'SERVER,0,190.1.2.3,5023,0#'] };
 const settings = { engine_cut_max_speed_kmh: 20, apn: '', server_domain: '190.1.2.3', server_port: 5023 };
 
 beforeEach(() => sessionStorage.clear());

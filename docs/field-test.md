@@ -88,7 +88,7 @@ Keep it running for the whole session. Write the UTC time of every action in the
 
 | # | SMS to the device SIM | Expected | Result | Notes |
 |---|-----------------------|----------|--------|-------|
-| 5.1 | `APN,<operator APN>#` (APN from §9) | Reply SMS confirming | | |
+| 5.1 | `APN,<operator APN>,,#` (APN from §9) | Reply SMS confirming | | |
 | 5.2 | `SERVER,1,gps.nextlogsrl.com,5023,0#` | Reply SMS; within ~1 min a `01` login frame appears in the capture, ACKed | | |
 | 5.3 | `SERVER#` | Reply shows domain, port 5023 and the APN | | |
 
@@ -209,7 +209,7 @@ The APN values for Entel, Tigo and Viva are **to be confirmed**; do not copy the
 
 1. Put the SIM in an Android phone with mobile data on. Settings → Mobile network → Access Point Names: write down the **APN**, username, password and authentication type the network provisioned.
 2. Confirm it with the operator (business support line or the account representative): the APN for **IoT / machine data on this plan**, and whether it needs a username/password. Ask also whether the SIM can receive SMS (needed for setup).
-3. Record per operator below and in the web settings (`apn`). If a username/password is needed, ask dimax for the SMS format (the manual only shows `APN,<apn>#`).
+3. Record the value in the web settings (`apn`). For an APN without credentials, keep both empty fields in `APN,<apn>,,#`. If the carrier requires credentials, the printed manual uses `APN,<apn>,<user>,<password>#`; the wizard only generates the no-credentials form.
 
 | Operator | APN (confirmed) | User / password | Confirmed by (who, date) | MNC seen (P8) |
 |----------|-----------------|-----------------|--------------------------|---------------|

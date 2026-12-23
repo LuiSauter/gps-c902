@@ -41,7 +41,7 @@ Print one per vehicle, or track it in a spreadsheet with one column per step.
 | 1 | Registered | CSV import or web | The device appears in the list, offline | ☐ |
 | 2 | SIM ready | Data plan active, PIN disabled, SIM in Nextlog's name | Tested in a phone | ☐ |
 | 3 | SIM inserted | Before connecting power | | ☐ |
-| 4 | SMS 1: APN | Web → device → **Setup SMS** panel: send the first text exactly, e.g. `APN,<operator APN>#` | Reply SMS received | ☐ |
+| 4 | SMS 1: APN | Web → device → **Setup SMS** panel: send the first text exactly, e.g. `APN,<operator APN>,,#` | Reply SMS received | ☐ |
 | 5 | SMS 2: server | `SERVER,1,gps.nextlogsrl.com,5023,0#` | Reply SMS received | ☐ |
 | 6 | Wiring | See §3 | Multimeter checks done | ☐ |
 | 7 | Mounting | Label side up, no metal above, hidden, cable tied | Yellow LED flashes every 3 s, blue flashes | ☐ |
@@ -82,7 +82,7 @@ Devices bought pre-configured may point to `www.gps16888.com` (login = IMEI, def
 | 2 | Log in to the vendor platform | `www.gps16888.com`, user = IMEI, password `123456` |
 | 3 | **Change the vendor password** at once | Strong random password, stored in the company password manager; anyone with `123456` could track or cut the vehicle |
 | 4 | Remove the device / account from the vendor platform if it allows it | Vendor UI |
-| 5 | Point it to our server | SMS `SERVER,1,gps.nextlogsrl.com,5023,0#` (and `APN,…#` if the SIM changed) |
+| 5 | Point it to our server | SMS `SERVER,1,gps.nextlogsrl.com,5023,0#` (and `APN,<operator APN>,,#` if the SIM changed) |
 | 6 | Confirm | Online in our web; `SERVER#` shows our domain |
 | 7 | Vendor SIMs | Replace with Nextlog SIMs (in Nextlog's name, plan §11); re-run steps 2–5 of §2 |
 | 8 | Device command password | Change `000000` if the firmware allows it (field test row 45) and update it in the web settings |

@@ -79,7 +79,7 @@ pub struct PowerAlarm {
 /// A device command.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Command {
-    /// `APN,<apn>#`.
+    /// `APN,<apn>,,#` (empty username and password).
     Apn {
         /// Operator APN.
         apn: String,
@@ -266,7 +266,7 @@ impl Command {
     /// Validated device text, e.g. `DYD,000000#`.
     pub fn to_text(&self) -> Result<String, CommandError> {
         Ok(match self {
-            Command::Apn { apn } => format!("APN,{}#", arg("apn", apn, 64)?),
+            Command::Apn { apn } => format!("APN,{},,#", arg("apn", apn, 64)?),
             Command::ServerDomain { domain: d, port: p } => {
                 format!("SERVER,1,{},{},0#", domain(d)?, port(*p)?)
             }

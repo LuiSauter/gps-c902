@@ -120,7 +120,7 @@ The plan refers to these IDs. Every ID is mapped to a plan task in `docs/plan.md
 ### Configuration
 | ID | Feature | Command |
 |----|---------|---------|
-| F41 | Operator APN | `APN,<apn>#` |
+| F41 | Operator APN | `APN,<apn>,,#` when no APN credentials are needed |
 | F42 | Server by IP or domain | `SERVER,0,<ip>,<port>,0#` / `SERVER,1,<domain>,<port>,0#` |
 | F43 | SMS time zone | `GMT,A,B,C#` |
 | F44 | Standard or V3 protocol | `SZCS#GT06SEL=1` |
@@ -142,7 +142,7 @@ Transcribed from a photo of small, rotated print. **Verify every command on the 
 
 | Function | Command |
 |----------|---------|
-| APN | `APN,<apn>#` |
+| APN | `APN,<apn>,,#` without credentials; `APN,<apn>,<user>,<password>#` when required by the carrier |
 | Query server, port and APN | `SERVER#` |
 | Server by domain | `SERVER,1,<domain>,<port>,0#` |
 | Server by IP | `SERVER,0,<ip>,<port>,0#` |

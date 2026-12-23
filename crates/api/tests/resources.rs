@@ -187,14 +187,16 @@ async fn setup_sms_uses_the_settings() {
     app.get(&format!("/api/devices/{dev}/setup-sms"), &op)
         .await
         .assert_validation("apn");
-    app.patch("/api/settings", &op, json!({"apn": "internet.entel.bo"}))
+    let res = app
+        .patch("/api/settings", &op, json!({"apn": "internet.tigo.bo"}))
         .await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text());
     let res = app.get(&format!("/api/devices/{dev}/setup-sms"), &op).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.text());
     assert_eq!(
         res.json(),
         json!({"phone": "+59170000000",
-               "messages": ["APN,internet.entel.bo#", "SERVER,1,gps.nextlogsrl.com,5023,0#"]})
+               "messages": ["APN,internet.tigo.bo,,#", "SERVER,1,gps.nextlogsrl.com,5023,0#"]})
     );
 }
 

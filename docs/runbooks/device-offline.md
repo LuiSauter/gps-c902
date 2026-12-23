@@ -25,7 +25,7 @@
 
 ## Actions
 
-1. **Answers SMS but does not connect:** send `APN,<apn>#` and `SERVER,1,gps.nextlogsrl.com,5023,0#` again, then `RESET#`.
+1. **Answers SMS but does not connect:** send `APN,<apn>,,#` and the `SERVER` SMS for the public GT06 address again (an IP or a DNS-only hostname, not a proxied web hostname), then `RESET#`.
 2. **No SMS reply and the driver confirms power:** on site, check the 2 A fuse, the red/black wires and the LEDs (yellow steady = no network, red flashing = no external power).
 3. **Still offline after the checks:** replace the SIM, then the device. Keep the history: change the IMEI on the same vehicle record.
 4. **Back online:** confirm the gap fills with re-uploaded points (flagged) and that the profile is still applied.

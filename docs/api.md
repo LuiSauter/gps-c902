@@ -162,7 +162,7 @@ The contract between `crates/server` (task T9) and the web app in `web/` (task T
 | `GET /api/devices/{id}` | any | — | `Device` |
 | `PATCH /api/devices/{id}` | operator | any of the create fields, `"profile"` | `Device` |
 | `DELETE /api/devices/{id}` | operator | — | `204` |
-| `GET /api/devices/{id}/setup-sms` | operator | — | `{"phone": "...", "messages": ["APN,...#", "SERVER,1,gps.nextlogsrl.com,5023,0#"]}` |
+| `GET /api/devices/{id}/setup-sms` | operator | — | `{"phone": "...", "messages": ["APN,...,,#", "SERVER,0,203.0.113.10,5023,0#"]}` |
 | `GET /api/devices/{id}/positions` | any | `from,to` | `[Position]` ordered by `device_time` |
 | `GET /api/devices/{id}/trips` | any | `from,to` | `[Trip]` |
 | `GET /api/devices/{id}/stops` | any | `from,to` | `[Stop]` |

@@ -116,7 +116,7 @@ docs/                      plan, device reference, runbooks
 A new C902 does not know where to connect, and the internet cannot reach it until it connects. So **only 2 SMS per device** are sent by hand, from any phone, to the number of the device's SIM:
 
 ```
-APN,<operator APN>#
+APN,<operator APN>,,#
 SERVER,1,gps.nextlogsrl.com,5023,0#
 ```
 

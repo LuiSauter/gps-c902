@@ -97,7 +97,7 @@ The GPS connects over the mobile network, so it must reach your Mac from the int
 4. Put a data SIM without a PIN in the C902, power it with 12 V (see [`docs/field-test.md`](docs/field-test.md) for the bench wiring), and send it these 2 SMS from any phone:
 
    ```text
-   APN,<your operator APN>#
+   APN,<your operator APN>,,#
    SERVER,0,<office public IP>,5023,0#
    ```
 

@@ -12,9 +12,9 @@ fn text(c: Command) -> String {
 fn configuration_and_query_commands() {
     assert_eq!(
         text(Command::Apn {
-            apn: "4g.entel".into()
+            apn: "internet.tigo.bo".into()
         }),
-        "APN,4g.entel#"
+        "APN,internet.tigo.bo,,#"
     );
     assert_eq!(
         text(Command::ServerDomain {

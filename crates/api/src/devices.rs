@@ -315,11 +315,11 @@ pub(crate) fn track_points(positions: &[Position]) -> Vec<TrackPoint> {
         .collect()
 }
 
-/// Trips and stops of a device, with addresses taken from the stored
-/// positions at the same coordinates (when reverse-geocoded).
-pub(crate) fn activity(device_id: i64, positions: &[Position]) -> Activity {
-    let mut activity =
-        detect_trips_and_stops(device_id, &track_points(positions), &TripConfig::default());
+/// Trips and stops of a device with the thresholds of the settings, with
+/// addresses taken from the stored positions at the same coordinates (when
+/// reverse-geocoded).
+pub(crate) fn activity(device_id: i64, positions: &[Position], config: &TripConfig) -> Activity {
+    let mut activity = detect_trips_and_stops(device_id, &track_points(positions), config);
     let mut addresses: HashMap<(u64, u64), &str> = HashMap::new();
     for p in positions {
         if let Some(address) = &p.address {
@@ -353,8 +353,9 @@ pub(crate) fn activity(device_id: i64, positions: &[Position]) -> Activity {
 
 async fn device_activity(state: &AppState, id: i64, range: TimeRange) -> ApiResult<Activity> {
     load(state, id).await?;
+    let config = crate::settings::trip_config(state).await?;
     let positions = state.store.positions(id, range.from, range.to).await?;
-    Ok(activity(id, &positions))
+    Ok(activity(id, &positions, &config))
 }
 
 /// `GET /api/devices/{id}/trips`.

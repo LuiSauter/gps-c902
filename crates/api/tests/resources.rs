@@ -737,7 +737,10 @@ async fn settings_hide_the_command_password_from_viewers() {
     assert_eq!(
         full,
         json!({"engine_cut_max_speed_kmh": 20, "command_password": "000000", "apn": "",
-               "server_domain": "gps.nextlogsrl.com", "server_port": 5023})
+               "server_domain": "gps.nextlogsrl.com", "server_port": 5023,
+               "harsh_accel_kmh_per_s": 8, "harsh_brake_kmh_per_s": 10, "stop_speed_kmh": 3,
+               "min_stop_minutes": 3, "idle_minutes": 5, "continuous_driving_minutes": 240,
+               "maintenance_interval_km": 5000})
     );
     let seen = app.get("/api/settings", &viewer).await.json();
     assert!(seen.get("command_password").is_none(), "{seen}");

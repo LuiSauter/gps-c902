@@ -1,4 +1,8 @@
 //! Settings (single row). Viewers never see `command_password`.
+//!
+//! The navigation thresholds (`harsh_accel_kmh_per_s` ... `maintenance_interval_km`) drive
+//! the computed events of the server and the trip / stop reports
+//! ([`navigation_config`]).
 
 use axum::Json;
 use axum::extract::State;
@@ -18,6 +22,48 @@ fn for_role(settings: &Settings, role: Role) -> ApiResult<Value> {
         map.remove("command_password");
     }
     Ok(value)
+}
+
+/// Navigation thresholds: field, value in the patch, lowest and highest accepted value.
+fn navigation_ranges(patch: &SettingsPatch) -> [(&'static str, Option<i32>, i32, i32); 7] {
+    [
+        ("harsh_accel_kmh_per_s", patch.harsh_accel_kmh_per_s, 1, 50),
+        ("harsh_brake_kmh_per_s", patch.harsh_brake_kmh_per_s, 1, 50),
+        ("stop_speed_kmh", patch.stop_speed_kmh, 0, 20),
+        ("min_stop_minutes", patch.min_stop_minutes, 1, 120),
+        ("idle_minutes", patch.idle_minutes, 1, 240),
+        (
+            "continuous_driving_minutes",
+            patch.continuous_driving_minutes,
+            15,
+            720,
+        ),
+        (
+            "maintenance_interval_km",
+            patch.maintenance_interval_km,
+            0,
+            100_000,
+        ),
+    ]
+}
+
+/// The thresholds of the computed navigation events and of the trip / stop reports.
+pub fn navigation_config(settings: &Settings) -> rules::NavigationConfig {
+    let value = |v: i32| u32::try_from(v).unwrap_or(0);
+    rules::NavigationConfig {
+        harsh_accel_kmh_per_s: value(settings.harsh_accel_kmh_per_s),
+        harsh_brake_kmh_per_s: value(settings.harsh_brake_kmh_per_s),
+        stop_speed_kmh: value(settings.stop_speed_kmh),
+        min_stop_minutes: value(settings.min_stop_minutes),
+        idle_minutes: value(settings.idle_minutes),
+        continuous_driving_minutes: value(settings.continuous_driving_minutes),
+        maintenance_interval_km: value(settings.maintenance_interval_km),
+    }
+}
+
+/// The trip / stop detection thresholds of the reports, from the stored settings.
+pub(crate) async fn trip_config(state: &AppState) -> ApiResult<rules::TripConfig> {
+    Ok(navigation_config(&state.store.settings().await?).trip_config())
 }
 
 fn validate(patch: &SettingsPatch) -> ApiResult<()> {
@@ -62,6 +108,16 @@ fn validate(patch: &SettingsPatch) -> ApiResult<()> {
             "server_port must be 1-65535",
         ));
     }
+    for (field, value, low, high) in navigation_ranges(patch) {
+        if let Some(v) = value
+            && !(low..=high).contains(&v)
+        {
+            return Err(ApiError::validation(
+                field,
+                format!("{field} must be {low}-{high}"),
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -96,6 +152,11 @@ pub(crate) async fn update(
         ("server_port", patch.server_port.is_some()),
     ]
     .into_iter()
+    .chain(
+        navigation_ranges(&patch)
+            .into_iter()
+            .map(|(name, value, _, _)| (name, value.is_some())),
+    )
     .filter_map(|(name, set)| set.then_some(name))
     .collect();
     // The new values, without the command password.

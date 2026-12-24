@@ -93,12 +93,25 @@ The contract between `crates/server` (task T9) and the web app in `web/` (task T
 }
 ```
 
-**Event types:** `sos`, `power_cut`, `vibration`, `acc_on`, `acc_off`, `low_battery`, `external_low_voltage`, `removal`, `harsh_acceleration`, `harsh_braking`, `jammer`, `overspeed`, `geofence_enter`, `geofence_exit`, `device_online`, `device_offline`, `fuel_cut`, `fuel_restore`, `other`.
+**Event types:** `sos`, `power_cut`, `vibration`, `acc_on`, `acc_off`, `low_battery`, `external_low_voltage`, `removal`, `harsh_acceleration`, `harsh_braking`, `jammer`, `overspeed`, `geofence_enter`, `geofence_exit`, `device_online`, `device_offline`, `fuel_cut`, `fuel_restore`, `other`, `trip_start`, `trip_end`, `idle`, `continuous_driving`, `maintenance_due` (the last five are computed by the server, see "Navigation events").
 
 **Severity:**
 - **critical:** `sos`, `power_cut`, `removal`, `jammer`, `fuel_cut`.
-- **warning:** `vibration`, `low_battery`, `external_low_voltage`, `overspeed`, `harsh_*`, `geofence_*`, `device_offline`.
-- **info:** everything else.
+- **warning:** `vibration`, `low_battery`, `external_low_voltage`, `overspeed`, `harsh_*`, `geofence_*`, `device_offline`, `idle`, `continuous_driving`, `maintenance_due`.
+- **info:** everything else (including `trip_start` and `trip_end`).
+
+**Navigation events** are computed by the server from the accepted GPS fixes of each device (speed, distance, ACC and odometer) with the fleet-wide thresholds of `Settings`. They are stored, published on the WebSocket and pushed like every other event; re-uploads, duplicate packets and reprocessing never store one twice.
+
+| Type | Threshold (Settings field, default) | When | `time` | `details` |
+|------|-------------------------------------|------|--------|-----------|
+| `harsh_acceleration` / `harsh_braking` | `harsh_accel_kmh_per_s` 8 / `harsh_brake_kmh_per_s` 10 | Two consecutive real-time (not re-uploaded) valid GPS fixes 1–30 s apart (device time): rate = speed change / seconds, at or above the threshold | second fix | `{"source": "computed", "from_kmh": 20.0, "to_kmh": 40.0, "rate_kmh_per_s": 10.0}` (rate as a positive number, 1 decimal). Device alarms `0xF0` / `0xF1` give the same types with `{"alarm_code": 240, "source": "device"}` |
+| `trip_start` | `stop_speed_kmh` 3, `min_stop_minutes` 3 | First moving fix (speed above `stop_speed_kmh` with ACC not off) after a stop of at least `min_stop_minutes`, or the first movement of a device without a trip in progress | that fix | `{}` |
+| `trip_end` | `stop_speed_kmh` 3, `min_stop_minutes` 3 | A stop (speed at or below `stop_speed_kmh`, or ACC off) reaches `min_stop_minutes` | when the stop began | `{"distance_km": 12.345, "duration_secs": 1500}` of the trip (same distance as the trip report) |
+| `idle` | `idle_minutes` 5 | Once per stop: ACC on and speed at or below `stop_speed_kmh` for `idle_minutes` | when idling began | `{"duration_secs": 300}` at emission |
+| `continuous_driving` | `continuous_driving_minutes` 240 | Once per trip: a moving fix `continuous_driving_minutes` after the trip start (shorter stops do not reset it) | that fix | `{"duration_secs": 14400}` |
+| `maintenance_due` | `maintenance_interval_km` 5000 (0 = off) | The device odometer (`mileage_km`) goes from below to at or above a multiple of the interval | that fix | `{"odometer_km": 5001.0, "milestone_km": 5000}` |
+
+The trip and stop endpoints and reports use the same `stop_speed_kmh` and `min_stop_minutes` (a report point is stationary below `stop_speed_kmh`, as before; the defaults give the same trips and stops as the former fixed thresholds).
 
 ```jsonc
 // Command
@@ -147,7 +160,11 @@ The contract between `crates/server` (task T9) and the web app in `web/` (task T
 
 // Settings (single row)
 { "engine_cut_max_speed_kmh": 20, "command_password": "000000",
-  "apn": "", "server_domain": "gps.nextlogsrl.com", "server_port": 5023 }
+  "apn": "", "server_domain": "gps.nextlogsrl.com", "server_port": 5023,
+  // Navigation event thresholds (fleet-wide; see "Navigation events")
+  "harsh_accel_kmh_per_s": 8, "harsh_brake_kmh_per_s": 10,
+  "stop_speed_kmh": 3, "min_stop_minutes": 3, "idle_minutes": 5,
+  "continuous_driving_minutes": 240, "maintenance_interval_km": 5000 }
 ```
 
 ## Endpoints
@@ -193,7 +210,7 @@ The contract between `crates/server` (task T9) and the web app in `web/` (task T
 
 **Push payload** (sent to the service worker): `{"event": Event, "device_name": "Camión 01"}`.
 
-**Other rules:** `iccid` is nullable until the device reports it. Polygon rings may be sent open or closed (the server closes them). Circle `radius_m` is 10 to 100,000; a circle's `coordinates` is `[]`. Passwords are at least 8 characters. Settings: `engine_cut_max_speed_kmh` 0–120, `command_password` 1–16 letters or digits, `server_port` 1–65535.
+**Other rules:** `iccid` is nullable until the device reports it. Polygon rings may be sent open or closed (the server closes them). Circle `radius_m` is 10 to 100,000; a circle's `coordinates` is `[]`. Passwords are at least 8 characters. Settings: `engine_cut_max_speed_kmh` 0–120, `command_password` 1–16 letters or digits, `server_port` 1–65535; whole numbers `harsh_accel_kmh_per_s` 1–50, `harsh_brake_kmh_per_s` 1–50, `stop_speed_kmh` 0–20, `min_stop_minutes` 1–120, `idle_minutes` 1–240, `continuous_driving_minutes` 15–720, `maintenance_interval_km` 0–100,000 (0 disables). An out-of-range value answers `422 validation_failed` with `details.field` and changes nothing; every settings change is audited (`settings.update`).
 
 ## Live updates: `GET /api/ws` (WebSocket, session cookie)
 
@@ -237,5 +254,6 @@ Interpretations the server makes where this contract leaves room. The web relies
 - **Profile applied:** queueing the profile sets `profile_applied_at`; when the device has acknowledged the last outstanding profile command, the server sets it again to that time and publishes `device_updated`.
 - **`device_offline`** events are created when a device's session ends (closed, idle timeout, kicked), not when the server itself shuts down or a new login replaces the session.
 - **Unknown IMEIs** still get ACKs and their raw packets are kept, but no position, status or event is stored until the device is registered; registering it takes effect without a reconnect.
+- **Navigation thresholds** are reloaded by the event rules every 5 s, so a settings change applies to fixes processed a few seconds later. After a restart the rules replay the last 24 h of each device's GPS fixes (without emitting) to recover the trip, stop or idling in progress.
 - **Addresses** (`Position.address`) are filled in the background for the latest position of each device and for event positions, so a fresh position usually arrives with `address: null`.
 - **`GET /metrics`** (Prometheus text, no session) is served on the same listener; Caddy hides it from the internet.

@@ -6,13 +6,27 @@ import type { Device, FleetEvent, Geofence } from '../api/types';
 import { useAuth } from '../auth/auth';
 import { es } from '../i18n/es';
 import { applyLiveMessage } from '../live/reducer';
-import { formatLaPaz } from '../lib/time';
+import { formatDuration, formatLaPaz } from '../lib/time';
 import { deviceLabel } from '../lib/vehicle';
 import { ErrorBox } from './ui';
+
+const kmFormat = new Intl.NumberFormat('es-BO', { maximumFractionDigits: 1 });
 
 export function eventDetails(e: FleetEvent, geofences?: Geofence[]): string {
   const d = e.details ?? {};
   if (typeof d.speed_kmh === 'number' && typeof d.limit_kmh === 'number') return es.events.detailSpeed(d.speed_kmh, d.limit_kmh);
+  // Navigation events (computed by the server from speed, distance and odometer).
+  if (typeof d.from_kmh === 'number' && typeof d.to_kmh === 'number' && typeof d.rate_kmh_per_s === 'number') {
+    return es.events.detailHarsh(d.from_kmh, d.to_kmh, d.rate_kmh_per_s);
+  }
+  if (d.source === 'device' && (e.type === 'harsh_acceleration' || e.type === 'harsh_braking')) return es.events.detailDevice;
+  if (typeof d.distance_km === 'number' && typeof d.duration_secs === 'number') {
+    return es.events.detailTrip(kmFormat.format(d.distance_km), formatDuration(d.duration_secs));
+  }
+  if (typeof d.duration_secs === 'number') return es.events.detailDuration(formatDuration(d.duration_secs));
+  if (typeof d.odometer_km === 'number' && typeof d.milestone_km === 'number') {
+    return es.events.detailMaintenance(d.odometer_km, d.milestone_km);
+  }
   if (typeof d.geofence_id === 'number') {
     const g = geofences?.find((x) => x.id === d.geofence_id);
     return es.events.detailGeofence(g?.name ?? `#${d.geofence_id}`);

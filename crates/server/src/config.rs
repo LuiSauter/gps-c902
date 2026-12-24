@@ -61,6 +61,9 @@ pub struct ConfigError(pub String);
 pub struct Timing {
     /// Reload of geofences for the rules (the API publishes no geofence changes).
     pub geofence_refresh: Duration,
+    /// Reload of the navigation thresholds of the settings for the rules (the API
+    /// publishes no settings changes).
+    pub settings_refresh: Duration,
     /// Full reload of the registered-device cache (live messages keep it current between
     /// reloads).
     pub directory_refresh: Duration,
@@ -78,6 +81,7 @@ impl Default for Timing {
     fn default() -> Self {
         Timing {
             geofence_refresh: Duration::from_secs(5),
+            settings_refresh: Duration::from_secs(5),
             directory_refresh: Duration::from_secs(60),
             geocode_interval: Duration::from_secs(1),
             command_expiry_check: Duration::from_secs(60),

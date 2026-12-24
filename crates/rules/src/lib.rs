@@ -12,6 +12,8 @@
 //! - [`voltage`]: [`LowVoltageMonitor`], vehicle battery low (F21 fallback).
 //! - [`engine_cut`]: [`check_engine_cut`] guard (D10, `docs/api.md`).
 //! - [`trips`]: trips, stops, engine hours and odometer (F47).
+//! - [`navigation`]: [`NavigationTracker`], harsh driving, trips, idling, continuous
+//!   driving and maintenance events from the fleet-wide [`NavigationConfig`].
 //! - [`reports`]: report rows, the summary aggregator and CSV / XLSX writers (T10).
 //!
 //! All times are UTC ([`chrono::DateTime<Utc>`]); reports render them in Bolivia time.
@@ -22,6 +24,7 @@ pub mod engine_cut;
 pub mod events;
 pub mod geodesy;
 pub mod geofence;
+pub mod navigation;
 pub mod overspeed;
 pub mod plausibility;
 pub mod reports;
@@ -41,6 +44,7 @@ pub use geofence::{
     Geofence, GeofenceError, GeofenceKind, GeofenceTracker, GeofenceTransition, LatLon, Transition,
     point_in_circle, point_in_ring,
 };
+pub use navigation::{KeyedEvent, NavFix, NavigationConfig, NavigationTracker};
 pub use overspeed::{OverspeedConfig, OverspeedTracker, SpeedSample};
 pub use plausibility::{
     Candidate, PlausibilityConfig, PlausibilityFilter, PositionSource, RejectReason, Verdict,

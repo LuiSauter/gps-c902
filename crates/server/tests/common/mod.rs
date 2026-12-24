@@ -229,6 +229,7 @@ impl TestServer {
         let mut config = Config::from_lookup(|k| vars.get(k).cloned()).unwrap();
         config.timing = Timing {
             geofence_refresh: Duration::from_millis(200),
+            settings_refresh: Duration::from_millis(200),
             geocode_interval: Duration::from_millis(50),
             command_expiry_check: Duration::from_millis(500),
             ..Timing::default()

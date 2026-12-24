@@ -25,6 +25,11 @@ const TYPE_LABELS = {
   fuel_cut: 'Combustible cortado',
   fuel_restore: 'Combustible restablecido',
   other: 'Otro',
+  trip_start: 'Inicio de viaje',
+  trip_end: 'Fin de viaje',
+  idle: 'Ralentí prolongado',
+  continuous_driving: 'Conducción continua',
+  maintenance_due: 'Mantenimiento por km',
 };
 
 const timeFmt = new Intl.DateTimeFormat('es-BO', {

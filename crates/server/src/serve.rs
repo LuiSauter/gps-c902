@@ -23,7 +23,7 @@ use crate::dispatcher::{self, Dispatcher};
 use crate::events::EventSink;
 use crate::metrics::{self, MetricsSources};
 use crate::pipeline::{self, Context, PipelineMetrics};
-use crate::processor::{Geofences, Shared};
+use crate::processor::{Geofences, RuleSettings, Shared};
 use crate::{admin, geocode, jobs};
 
 /// Database pool size of the server.
@@ -81,6 +81,8 @@ pub async fn start(config: Config) -> anyhow::Result<Running> {
     let devices = cache.reload().await?;
     let geofences = Geofences::default();
     geofences.reload(&store).await?;
+    let rule_settings = RuleSettings::default();
+    rule_settings.reload(&store).await?;
 
     let http = TcpListener::bind(config.http_addr.as_str()).await?;
     let http_addr = http.local_addr()?;
@@ -138,6 +140,7 @@ pub async fn start(config: Config) -> anyhow::Result<Running> {
             events,
             live: Some(live.clone()),
             geofences: geofences.clone(),
+            settings: rule_settings.clone(),
             geocode: Some(geocode_queue),
         },
         metrics: pipeline_metrics.clone(),
@@ -174,6 +177,7 @@ pub async fn start(config: Config) -> anyhow::Result<Running> {
                 .follow(live.clone(), t.directory_refresh, background.clone()),
         ),
         tokio::spawn(geofences.follow(store.clone(), t.geofence_refresh, background.clone())),
+        tokio::spawn(rule_settings.follow(store.clone(), t.settings_refresh, background.clone())),
         tokio::spawn(geocoder.run(background.clone())),
         tokio::spawn(jobs::command_expiry(
             store.clone(),

@@ -128,6 +128,11 @@ text_enum! {
         FuelCut => "fuel_cut",
         FuelRestore => "fuel_restore",
         Other => "other",
+        TripStart => "trip_start",
+        TripEnd => "trip_end",
+        Idle => "idle",
+        ContinuousDriving => "continuous_driving",
+        MaintenanceDue => "maintenance_due",
     }
 }
 
@@ -138,8 +143,11 @@ impl EventType {
         match self {
             Sos | PowerCut | Removal | Jammer | FuelCut => Severity::Critical,
             Vibration | LowBattery | ExternalLowVoltage | Overspeed | HarshAcceleration
-            | HarshBraking | GeofenceEnter | GeofenceExit | DeviceOffline => Severity::Warning,
-            AccOn | AccOff | DeviceOnline | FuelRestore | Other => Severity::Info,
+            | HarshBraking | GeofenceEnter | GeofenceExit | DeviceOffline | Idle
+            | ContinuousDriving | MaintenanceDue => Severity::Warning,
+            AccOn | AccOff | DeviceOnline | FuelRestore | Other | TripStart | TripEnd => {
+                Severity::Info
+            }
         }
     }
 }
@@ -746,6 +754,9 @@ pub struct GeofenceState {
 // ------------------------------------------------------------------ settings
 
 /// `Settings` model (single row). The API omits `command_password` for viewers.
+///
+/// The last seven fields are the fleet-wide navigation event thresholds
+/// (`docs/api.md`, "Navigation events").
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, FromRow)]
 pub struct Settings {
     pub engine_cut_max_speed_kmh: i32,
@@ -753,6 +764,13 @@ pub struct Settings {
     pub apn: String,
     pub server_domain: String,
     pub server_port: i32,
+    pub harsh_accel_kmh_per_s: i32,
+    pub harsh_brake_kmh_per_s: i32,
+    pub stop_speed_kmh: i32,
+    pub min_stop_minutes: i32,
+    pub idle_minutes: i32,
+    pub continuous_driving_minutes: i32,
+    pub maintenance_interval_km: i32,
 }
 
 /// Body of `PATCH /api/settings`; `None` leaves a field unchanged.
@@ -764,6 +782,13 @@ pub struct SettingsPatch {
     pub apn: Option<String>,
     pub server_domain: Option<String>,
     pub server_port: Option<i32>,
+    pub harsh_accel_kmh_per_s: Option<i32>,
+    pub harsh_brake_kmh_per_s: Option<i32>,
+    pub stop_speed_kmh: Option<i32>,
+    pub min_stop_minutes: Option<i32>,
+    pub idle_minutes: Option<i32>,
+    pub continuous_driving_minutes: Option<i32>,
+    pub maintenance_interval_km: Option<i32>,
 }
 
 // ------------------------------------------------------------------ push, cells, audit
@@ -847,7 +872,7 @@ mod tests {
                 value: "admin".into()
             })
         );
-        assert_eq!(EventType::ALL.len(), 19);
+        assert_eq!(EventType::ALL.len(), 24);
         assert_eq!(
             serde_json::to_value(AlarmMode::GprsSmsCall).unwrap(),
             "gprs_sms_call"
@@ -877,6 +902,9 @@ mod tests {
                     | EventType::GeofenceEnter
                     | EventType::GeofenceExit
                     | EventType::DeviceOffline
+                    | EventType::Idle
+                    | EventType::ContinuousDriving
+                    | EventType::MaintenanceDue
             ) {
                 Severity::Warning
             } else {

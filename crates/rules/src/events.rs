@@ -53,6 +53,16 @@ pub enum EventType {
     FuelRestore,
     /// Anything else (door code `0x14`, device-side fence `0x09`, unknown codes).
     Other,
+    /// The vehicle moved after a stop of `min_stop_minutes` (computed).
+    TripStart,
+    /// A stop reached `min_stop_minutes` and ended the trip (computed).
+    TripEnd,
+    /// ACC on and stopped for `idle_minutes` (computed).
+    Idle,
+    /// Driving for `continuous_driving_minutes` without a stop (computed).
+    ContinuousDriving,
+    /// The odometer crossed a multiple of `maintenance_interval_km` (computed).
+    MaintenanceDue,
 }
 
 /// Event severity (`docs/api.md`).
@@ -74,7 +84,7 @@ pub struct UnknownEventType(pub String);
 
 impl EventType {
     /// All event types, in the order of `docs/api.md`.
-    pub const ALL: [EventType; 19] = [
+    pub const ALL: [EventType; 24] = [
         EventType::Sos,
         EventType::PowerCut,
         EventType::Vibration,
@@ -94,6 +104,11 @@ impl EventType {
         EventType::FuelCut,
         EventType::FuelRestore,
         EventType::Other,
+        EventType::TripStart,
+        EventType::TripEnd,
+        EventType::Idle,
+        EventType::ContinuousDriving,
+        EventType::MaintenanceDue,
     ];
 
     /// The API string, for example `"external_low_voltage"`.
@@ -118,6 +133,11 @@ impl EventType {
             EventType::FuelCut => "fuel_cut",
             EventType::FuelRestore => "fuel_restore",
             EventType::Other => "other",
+            EventType::TripStart => "trip_start",
+            EventType::TripEnd => "trip_end",
+            EventType::Idle => "idle",
+            EventType::ContinuousDriving => "continuous_driving",
+            EventType::MaintenanceDue => "maintenance_due",
         }
     }
 
@@ -137,12 +157,17 @@ impl EventType {
             | EventType::HarshBraking
             | EventType::GeofenceEnter
             | EventType::GeofenceExit
-            | EventType::DeviceOffline => Severity::Warning,
+            | EventType::DeviceOffline
+            | EventType::Idle
+            | EventType::ContinuousDriving
+            | EventType::MaintenanceDue => Severity::Warning,
             EventType::AccOn
             | EventType::AccOff
             | EventType::DeviceOnline
             | EventType::FuelRestore
-            | EventType::Other => Severity::Info,
+            | EventType::Other
+            | EventType::TripStart
+            | EventType::TripEnd => Severity::Info,
         }
     }
 
@@ -168,6 +193,11 @@ impl EventType {
             EventType::FuelCut => "Corte de combustible",
             EventType::FuelRestore => "Combustible restablecido",
             EventType::Other => "Otro",
+            EventType::TripStart => "Inicio de viaje",
+            EventType::TripEnd => "Fin de viaje",
+            EventType::Idle => "Ralentí prolongado",
+            EventType::ContinuousDriving => "Conducción continua",
+            EventType::MaintenanceDue => "Mantenimiento por km",
         }
     }
 }
@@ -381,6 +411,11 @@ mod tests {
             "fuel_cut",
             "fuel_restore",
             "other",
+            "trip_start",
+            "trip_end",
+            "idle",
+            "continuous_driving",
+            "maintenance_due",
         ];
         assert_eq!(EventType::ALL.len(), api.len());
         for (t, s) in EventType::ALL.iter().zip(api) {
@@ -412,6 +447,9 @@ mod tests {
             GeofenceEnter,
             GeofenceExit,
             DeviceOffline,
+            Idle,
+            ContinuousDriving,
+            MaintenanceDue,
         ];
         for t in EventType::ALL {
             let expected = if critical.contains(&t) {

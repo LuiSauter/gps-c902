@@ -4,8 +4,9 @@ use chrono::{DateTime, Utc};
 
 use crate::{AuditEntry, NewAudit, PushSubscription, Result, Settings, SettingsPatch, Store};
 
-const SETTINGS_COLUMNS: &str =
-    "engine_cut_max_speed_kmh, command_password, apn, server_domain, server_port";
+const SETTINGS_COLUMNS: &str = "engine_cut_max_speed_kmh, command_password, apn, server_domain,
+     server_port, harsh_accel_kmh_per_s, harsh_brake_kmh_per_s, stop_speed_kmh,
+     min_stop_minutes, idle_minutes, continuous_driving_minutes, maintenance_interval_km";
 const PUSH_COLUMNS: &str = "id, user_id, endpoint, p256dh, auth, created_at";
 const AUDIT_COLUMNS: &str = "id, time, username, action, target, details";
 
@@ -38,6 +39,13 @@ impl Store {
                  apn = COALESCE($3, apn),
                  server_domain = COALESCE($4, server_domain),
                  server_port = COALESCE($5, server_port),
+                 harsh_accel_kmh_per_s = COALESCE($6, harsh_accel_kmh_per_s),
+                 harsh_brake_kmh_per_s = COALESCE($7, harsh_brake_kmh_per_s),
+                 stop_speed_kmh = COALESCE($8, stop_speed_kmh),
+                 min_stop_minutes = COALESCE($9, min_stop_minutes),
+                 idle_minutes = COALESCE($10, idle_minutes),
+                 continuous_driving_minutes = COALESCE($11, continuous_driving_minutes),
+                 maintenance_interval_km = COALESCE($12, maintenance_interval_km),
                  updated_at = now()
              RETURNING {SETTINGS_COLUMNS}"
         ))
@@ -46,6 +54,13 @@ impl Store {
         .bind(&patch.apn)
         .bind(&patch.server_domain)
         .bind(patch.server_port)
+        .bind(patch.harsh_accel_kmh_per_s)
+        .bind(patch.harsh_brake_kmh_per_s)
+        .bind(patch.stop_speed_kmh)
+        .bind(patch.min_stop_minutes)
+        .bind(patch.idle_minutes)
+        .bind(patch.continuous_driving_minutes)
+        .bind(patch.maintenance_interval_km)
         .fetch_one(&self.pool)
         .await?;
         Ok(settings)

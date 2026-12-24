@@ -40,6 +40,22 @@ describe('errorMessage', () => {
     expect(errorMessage(err(422, 'validation_failed'))).toBe(es.errors.validation_failed());
   });
 
+  it('names the navigation thresholds of validation_failed in Spanish', () => {
+    const fields = {
+      harsh_accel_kmh_per_s: es.settings.harshAccel,
+      harsh_brake_kmh_per_s: es.settings.harshBrake,
+      stop_speed_kmh: es.settings.stopSpeed,
+      min_stop_minutes: es.settings.minStop,
+      idle_minutes: es.settings.idleMinutes,
+      continuous_driving_minutes: es.settings.continuousDriving,
+      maintenance_interval_km: es.settings.maintenanceKm,
+    };
+    for (const [field, label] of Object.entries(fields)) {
+      expect(label, field).toBeTruthy();
+      expect(errorMessage(err(422, 'validation_failed', { field }))).toBe(es.errors.validation_failed(label));
+    }
+  });
+
   it('shows speed and limit of speed_too_high, falling back to the settings limit', () => {
     const both = errorMessage(err(409, 'speed_too_high', { speed_kmh: 37, limit_kmh: 20 }), { maxSpeedKmh: 99 });
     expect(both).toBe(es.errors.speed_too_high(37, 20));

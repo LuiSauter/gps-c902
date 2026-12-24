@@ -14,8 +14,7 @@ use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, TimeDelta, Utc};
 use rules::{
-    EventRecord, ReportKind, ReportRows, TripConfig, geofence_visits, la_paz, overspeed_rows,
-    summarize,
+    EventRecord, ReportKind, ReportRows, geofence_visits, la_paz, overspeed_rows, summarize,
 };
 use store::{Device, EventFilter};
 
@@ -93,25 +92,22 @@ async fn rows(
 ) -> ApiResult<ReportRows> {
     Ok(match kind {
         ReportKind::Summary => {
+            let config = crate::settings::trip_config(state).await?;
             let events = events(state, range, device_id).await?;
             let mut rows = Vec::with_capacity(devices.len());
             for d in devices {
                 let positions = state.store.positions(d.id, range.from, range.to).await?;
-                rows.push(summarize(
-                    d.id,
-                    &track_points(&positions),
-                    &events,
-                    &TripConfig::default(),
-                ));
+                rows.push(summarize(d.id, &track_points(&positions), &events, &config));
             }
             ReportRows::Summary(rows)
         }
         ReportKind::Trips | ReportKind::Stops => {
+            let config = crate::settings::trip_config(state).await?;
             let mut trips = Vec::new();
             let mut stops = Vec::new();
             for d in devices {
                 let positions = state.store.positions(d.id, range.from, range.to).await?;
-                let a = activity(d.id, &positions);
+                let a = activity(d.id, &positions, &config);
                 trips.extend(a.trips);
                 stops.extend(a.stops);
             }

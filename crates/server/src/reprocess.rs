@@ -15,7 +15,7 @@ use store::{Direction, Store};
 
 use crate::directory::DeviceInfo;
 use crate::events::EventSink;
-use crate::processor::{DeviceProcessor, Geofences, Shared, Stats};
+use crate::processor::{DeviceProcessor, Geofences, RuleSettings, Shared, Stats};
 
 /// Raw packets read per page.
 const PAGE: i64 = 1000;
@@ -39,11 +39,14 @@ pub struct Report {
 pub async fn run(store: &Store, from: DateTime<Utc>, to: DateTime<Utc>) -> anyhow::Result<Report> {
     let geofences = Geofences::default();
     geofences.reload(store).await?;
+    let settings = RuleSettings::default();
+    settings.reload(store).await?;
     let shared = Shared {
         store: store.clone(),
         events: EventSink::store_only(store.clone()),
         live: None,
         geofences,
+        settings,
         geocode: None,
     };
     let mut devices: HashMap<String, Option<(DeviceInfo, DeviceProcessor)>> = HashMap::new();

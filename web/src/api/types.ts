@@ -120,6 +120,11 @@ export const EVENT_TYPES = [
   'fuel_cut',
   'fuel_restore',
   'other',
+  'trip_start',
+  'trip_end',
+  'idle',
+  'continuous_driving',
+  'maintenance_due',
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
@@ -136,6 +141,9 @@ const WARNING_EVENT_TYPES: readonly EventType[] = [
   'geofence_enter',
   'geofence_exit',
   'device_offline',
+  'idle',
+  'continuous_driving',
+  'maintenance_due',
 ];
 
 /** Severity table from docs/api.md. */
@@ -275,6 +283,14 @@ export interface Settings {
   apn: string;
   server_domain: string;
   server_port: number;
+  /** Navigation event thresholds (fleet-wide), docs/api.md "Navigation events". */
+  harsh_accel_kmh_per_s: number;
+  harsh_brake_kmh_per_s: number;
+  stop_speed_kmh: number;
+  min_stop_minutes: number;
+  idle_minutes: number;
+  continuous_driving_minutes: number;
+  maintenance_interval_km: number;
 }
 
 export interface SetupSms {

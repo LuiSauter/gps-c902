@@ -61,6 +61,7 @@ pub use devices::present as present_device;
 pub use error::{ApiError, ApiResult};
 pub use live::{DEFAULT_LIVE_CAPACITY, DeviceDeleted, DeviceLive, LiveHub, LiveMessage};
 pub use push::{PushError, PushReport, PushSender, VapidConfig, push_payload};
+pub use settings::navigation_config;
 
 /// Runtime configuration of the HTTP layer.
 #[derive(Debug, Clone)]

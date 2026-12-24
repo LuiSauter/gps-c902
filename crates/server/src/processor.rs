@@ -8,17 +8,22 @@
 //!
 //! Live mode additionally publishes on the live hub, persists geofence state and queues
 //! reverse geocoding; it runs rules only for positions it stored for the first time.
+//!
+//! Navigation events (harsh driving, trips, idling, continuous driving, maintenance) come
+//! from [`rules::NavigationTracker`] with the fleet-wide thresholds of the settings
+//! ([`RuleSettings`]); their keys are derived from the fixes, so replays never repeat them.
 
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use api::{LiveHub, LiveMessage};
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use gateway::CancellationToken;
 use gt06::{AlarmCode, GpsInfo, InfoTransfer, Lbs, Packet, TerminalInfo};
 use rules::{
-    AlarmDeduper, Candidate, Dedup, GeofenceTracker, LowVoltageMonitor, OverspeedConfig,
-    OverspeedTracker, PlausibilityConfig, PlausibilityFilter, SpeedSample, Verdict, VoltageConfig,
+    AlarmDeduper, Candidate, Dedup, GeofenceTracker, LowVoltageMonitor, NavFix, NavigationConfig,
+    NavigationTracker, OverspeedConfig, OverspeedTracker, PlausibilityConfig, PlausibilityFilter,
+    SpeedSample, Verdict, VoltageConfig,
 };
 use serde_json::json;
 use store::{NewPosition, NewStatus, Position, PositionSource, Store};
@@ -100,6 +105,52 @@ impl Geofences {
     }
 }
 
+/// Navigation thresholds of the settings row, reloaded periodically. Cheap to clone.
+#[derive(Clone, Default)]
+pub struct RuleSettings {
+    inner: Arc<RwLock<NavigationConfig>>,
+}
+
+impl RuleSettings {
+    /// The thresholds in force.
+    pub fn get(&self) -> NavigationConfig {
+        *self
+            .inner
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Reloads the thresholds from the settings row.
+    pub async fn reload(&self, store: &Store) -> store::Result<()> {
+        let config = api::navigation_config(&store.settings().await?);
+        *self
+            .inner
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = config;
+        Ok(())
+    }
+
+    /// Reloads every `refresh` until `shutdown`.
+    pub async fn follow(self, store: Store, refresh: Duration, shutdown: CancellationToken) {
+        let mut ticker = tokio::time::interval(refresh);
+        ticker.tick().await;
+        loop {
+            tokio::select! {
+                () = shutdown.cancelled() => return,
+                _ = ticker.tick() => {
+                    if let Err(e) = self.reload(&store).await {
+                        tracing::warn!(error = %e, "settings reload failed");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How far back [`DeviceProcessor::restore`] replays positions into the navigation state
+/// (longer than the longest continuous-driving threshold, 12 h).
+pub const NAVIGATION_RESTORE: TimeDelta = TimeDelta::hours(24);
+
 /// What every [`DeviceProcessor`] shares.
 #[derive(Clone)]
 pub struct Shared {
@@ -111,6 +162,8 @@ pub struct Shared {
     pub live: Option<LiveHub>,
     /// Geofences for the rules.
     pub geofences: Geofences,
+    /// Navigation thresholds for the rules.
+    pub settings: RuleSettings,
     /// Reverse geocoding queue (`None` while reprocessing).
     pub geocode: Option<GeocodeQueue>,
 }
@@ -168,6 +221,19 @@ struct PositionExtra {
     mileage_km: Option<f64>,
 }
 
+/// A stored position as input of the navigation rules.
+fn nav_fix(p: &Position) -> NavFix {
+    NavFix {
+        time: p.device_time,
+        lat: p.lat,
+        lon: p.lon,
+        speed_kmh: f64::from(p.speed_kmh),
+        acc: p.acc,
+        mileage_km: p.mileage_km,
+        reupload: p.reupload,
+    }
+}
+
 /// Rule state of one device. Feed it the device's packets in arrival order.
 pub struct DeviceProcessor {
     device_id: i64,
@@ -176,6 +242,7 @@ pub struct DeviceProcessor {
     fences: GeofenceTracker,
     overspeed: OverspeedTracker,
     voltage: LowVoltageMonitor,
+    navigation: NavigationTracker,
     /// Device time of the newest GPS fix fed to the geofence and overspeed rules.
     last_rule_time: Option<DateTime<Utc>>,
     /// Newest accepted position (id, lat, lon, device time): location of status alarms.
@@ -194,6 +261,7 @@ impl DeviceProcessor {
             fences: GeofenceTracker::new(),
             overspeed: OverspeedTracker::new(OverspeedConfig::default()),
             voltage: LowVoltageMonitor::new(VoltageConfig::default()),
+            navigation: NavigationTracker::new(device_id),
             last_rule_time: None,
             last_position: None,
             stats: Stats::default(),
@@ -201,9 +269,15 @@ impl DeviceProcessor {
     }
 
     /// State restored from the store after a restart: the last position seeds the
-    /// plausibility filter, and the stored geofence state keeps the rules from reporting
-    /// a false enter/exit.
-    pub async fn restore(store: &Store, device_id: i64) -> store::Result<Self> {
+    /// plausibility filter, the stored geofence state keeps the rules from reporting
+    /// a false enter/exit, and the GPS fixes of the last [`NAVIGATION_RESTORE`] are
+    /// replayed silently into the navigation state (the trip, stop or idling in progress
+    /// keeps its start, so nothing is emitted twice).
+    pub async fn restore(
+        store: &Store,
+        device_id: i64,
+        config: &NavigationConfig,
+    ) -> store::Result<Self> {
         let mut p = Self::new(device_id);
         if let Some(last) = store.latest_position(device_id).await? {
             if last.valid_fix && last.source == PositionSource::Gps {
@@ -212,6 +286,19 @@ impl DeviceProcessor {
                 p.last_rule_time = Some(last.device_time);
             }
             p.last_position = Some((last.id, last.lat, last.lon, last.device_time));
+            let recent = store
+                .positions(
+                    device_id,
+                    last.device_time - NAVIGATION_RESTORE,
+                    last.device_time + TimeDelta::seconds(1),
+                )
+                .await?;
+            for row in recent
+                .iter()
+                .filter(|r| r.valid_fix && r.source == PositionSource::Gps)
+            {
+                p.navigation.update(&nav_fix(row), config);
+            }
         }
         for s in store.geofence_states(device_id).await? {
             p.fences.set_state(device_id, s.geofence_id, s.inside);
@@ -326,16 +413,15 @@ impl DeviceProcessor {
                     .await?;
                 let code = u8::from(*alarm);
                 if let Some(kind) = rules::event_from_alarm_code(code) {
-                    self.alarm_event(
-                        sh,
-                        kind,
-                        time,
-                        lat,
-                        lon,
-                        json!({"alarm_code": code}),
-                        position_id,
-                    )
-                    .await?;
+                    let details = match kind {
+                        // The same types are also computed from speed (`"computed"`).
+                        rules::EventType::HarshAcceleration | rules::EventType::HarshBraking => {
+                            json!({"alarm_code": code, "source": "device"})
+                        }
+                        _ => json!({"alarm_code": code}),
+                    };
+                    self.alarm_event(sh, kind, time, lat, lon, details, position_id)
+                        .await?;
                 }
             }
             Packet::InfoTransfer(InfoTransfer::ExternalVoltage { volts }) => {
@@ -493,7 +579,8 @@ impl DeviceProcessor {
         Ok(Ok(Some(row)))
     }
 
-    /// Geofence enter/exit and overspeed for an accepted GPS fix, in device-time order.
+    /// Geofence enter/exit, overspeed and navigation events for an accepted GPS fix, in
+    /// device-time order.
     async fn position_rules(
         &mut self,
         sh: &Shared,
@@ -548,6 +635,20 @@ impl DeviceProcessor {
         let limit = device.overspeed_kmh.map(f64::from);
         if let Some(event) = self.overspeed.update(dev, &sample, limit) {
             self.deduped(sh, &event, Some(p.id)).await?;
+        }
+
+        for computed in self.navigation.update(&nav_fix(p), &sh.settings.get()) {
+            if sh
+                .events
+                .emit(
+                    &from_rules(&computed.event, Some(computed.dedup_key)),
+                    Some(p.id),
+                )
+                .await?
+                .is_some()
+            {
+                self.stats.events += 1;
+            }
         }
         Ok(())
     }

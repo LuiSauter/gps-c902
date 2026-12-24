@@ -171,7 +171,8 @@ async fn processor<'a>(
         .as_ref()
         .is_none_or(|(id, _)| *id != device_id)
     {
-        let p = DeviceProcessor::restore(&ctx.shared.store, device_id).await?;
+        let config = ctx.shared.settings.get();
+        let p = DeviceProcessor::restore(&ctx.shared.store, device_id, &config).await?;
         task.processor = Some((device_id, p));
     }
     match &mut task.processor {

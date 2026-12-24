@@ -106,8 +106,181 @@ async fn migrations_apply_on_empty_database_and_are_idempotent() {
             apn: String::new(),
             server_domain: "gps.nextlogsrl.com".into(),
             server_port: 5023,
+            harsh_accel_kmh_per_s: 8,
+            harsh_brake_kmh_per_s: 10,
+            stop_speed_kmh: 3,
+            min_stop_minutes: 3,
+            idle_minutes: 5,
+            continuous_driving_minutes: 240,
+            maintenance_interval_km: 5000,
         }
     );
+}
+
+/// The navigation event types added by migration 0003 (navigation-events L4).
+const NAVIGATION_EVENT_TYPES: [&str; 5] = [
+    "trip_start",
+    "trip_end",
+    "idle",
+    "continuous_driving",
+    "maintenance_due",
+];
+
+#[tokio::test]
+async fn migration_0003_adds_navigation_settings_and_event_types() {
+    let db = TestDb::empty().await;
+    // A database migrated to 0002, with changed settings and an existing event.
+    let up_to_0002 = sqlx::migrate::Migrator {
+        migrations: std::borrow::Cow::Owned(MIGRATOR.iter().take(2).cloned().collect()),
+        ignore_missing: false,
+        locking: true,
+        no_tx: false,
+    };
+    up_to_0002
+        .run(db.store.pool())
+        .await
+        .expect("0001-0002 apply");
+    sqlx::query("UPDATE settings SET engine_cut_max_speed_kmh = 33, apn = 'internet.tigo.bo'")
+        .execute(db.store.pool())
+        .await
+        .unwrap();
+    let dev: i64 = sqlx::query_scalar(
+        "INSERT INTO devices (imei, name) VALUES ('860000000000001', 'Camión 01') RETURNING id",
+    )
+    .fetch_one(db.store.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO events (device_id, time, type, severity) VALUES ($1, now(), 'harsh_braking', 'warning')",
+    )
+    .bind(dev)
+    .execute(db.store.pool())
+    .await
+    .unwrap();
+    // Before 0003 the new types are refused.
+    let refused = sqlx::query(
+        "INSERT INTO events (device_id, time, type, severity) VALUES ($1, now(), 'trip_start', 'info')",
+    )
+    .bind(dev)
+    .execute(db.store.pool())
+    .await;
+    assert!(refused.is_err());
+
+    db.store.migrate().await.expect("0003 applies");
+    db.store.migrate().await.expect("re-run is a no-op");
+
+    // The existing row keeps its values and gets the defaults of the new columns.
+    let row: (i32, String, i32, i32, i32, i32, i32, i32, i32) = sqlx::query_as(
+        "SELECT engine_cut_max_speed_kmh, apn, harsh_accel_kmh_per_s, harsh_brake_kmh_per_s,
+                stop_speed_kmh, min_stop_minutes, idle_minutes, continuous_driving_minutes,
+                maintenance_interval_km FROM settings",
+    )
+    .fetch_one(db.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        row,
+        (33, "internet.tigo.bo".into(), 8, 10, 3, 3, 5, 240, 5000)
+    );
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM settings")
+        .fetch_one(db.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(rows, 1);
+
+    // Every new type is accepted; existing types and the old event are kept.
+    for kind in NAVIGATION_EVENT_TYPES
+        .iter()
+        .chain(&["harsh_acceleration", "sos"])
+    {
+        sqlx::query(
+            "INSERT INTO events (device_id, time, type, severity) VALUES ($1, now(), $2, 'info')",
+        )
+        .bind(dev)
+        .bind(kind)
+        .execute(db.store.pool())
+        .await
+        .unwrap_or_else(|e| panic!("{kind}: {e}"));
+    }
+    let bad = sqlx::query(
+        "INSERT INTO events (device_id, time, type, severity) VALUES ($1, now(), 'teleport', 'info')",
+    )
+    .bind(dev)
+    .execute(db.store.pool())
+    .await;
+    assert!(bad.is_err(), "unknown types are still refused");
+    let old: i64 = sqlx::query_scalar("SELECT count(*) FROM events WHERE type = 'harsh_braking'")
+        .fetch_one(db.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(old, 1);
+
+    // The ranges of L4 are enforced by the schema too (both boundaries).
+    for (column, low, high) in [
+        ("harsh_accel_kmh_per_s", 1, 50),
+        ("harsh_brake_kmh_per_s", 1, 50),
+        ("stop_speed_kmh", 0, 20),
+        ("min_stop_minutes", 1, 120),
+        ("idle_minutes", 1, 240),
+        ("continuous_driving_minutes", 15, 720),
+        ("maintenance_interval_km", 0, 100_000),
+    ] {
+        for ok in [low, high] {
+            sqlx::query(&format!("UPDATE settings SET {column} = $1"))
+                .bind(ok)
+                .execute(db.store.pool())
+                .await
+                .unwrap_or_else(|e| panic!("{column} = {ok}: {e}"));
+        }
+        for bad in [low - 1, high + 1] {
+            let res = sqlx::query(&format!("UPDATE settings SET {column} = $1"))
+                .bind(bad)
+                .execute(db.store.pool())
+                .await;
+            assert!(res.is_err(), "{column} = {bad} must be refused");
+        }
+    }
+}
+
+#[tokio::test]
+async fn navigation_event_types_round_trip_through_the_store() {
+    let db = TestDb::new().await;
+    let s = &db.store;
+    let dev = device(s, "860000000000001").await;
+    for (i, name) in NAVIGATION_EVENT_TYPES.iter().enumerate() {
+        let kind: EventType = name.parse().unwrap();
+        let stored = s
+            .insert_event(&NewEvent {
+                device_id: dev,
+                time: t(i as i64),
+                event_type: kind,
+                lat: None,
+                lon: None,
+                details: json!({}),
+                dedup_key: Some(format!("{dev}:{name}:0")),
+            })
+            .await
+            .unwrap()
+            .expect("new");
+        assert_eq!(stored.event_type, kind);
+        let expected = match *name {
+            "trip_start" | "trip_end" => Severity::Info,
+            _ => Severity::Warning,
+        };
+        assert_eq!(stored.severity, expected, "{name}");
+        let listed = s
+            .list_events(&EventFilter {
+                from: t(-1),
+                to: t(10),
+                device_id: Some(dev),
+                event_type: Some(kind),
+                unacknowledged_only: false,
+                limit: 10,
+            })
+            .await
+            .unwrap();
+        assert_eq!(listed.len(), 1, "{name}");
+    }
 }
 
 #[tokio::test]
@@ -879,7 +1052,14 @@ async fn other_models_match_the_api_contract() {
             "command_password",
             "apn",
             "server_domain",
-            "server_port"
+            "server_port",
+            "harsh_accel_kmh_per_s",
+            "harsh_brake_kmh_per_s",
+            "stop_speed_kmh",
+            "min_stop_minutes",
+            "idle_minutes",
+            "continuous_driving_minutes",
+            "maintenance_interval_km"
         ])
     );
 }
@@ -1116,6 +1296,46 @@ async fn settings_push_geocode_and_audit() {
     assert_eq!(
         s.settings().await.unwrap().server_port,
         5024,
+        "rejected patch changes nothing"
+    );
+    let patched = s
+        .update_settings(&SettingsPatch {
+            harsh_accel_kmh_per_s: Some(12),
+            harsh_brake_kmh_per_s: Some(14),
+            stop_speed_kmh: Some(5),
+            min_stop_minutes: Some(10),
+            idle_minutes: Some(7),
+            continuous_driving_minutes: Some(120),
+            maintenance_interval_km: Some(0),
+            ..SettingsPatch::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            patched.harsh_accel_kmh_per_s,
+            patched.harsh_brake_kmh_per_s,
+            patched.stop_speed_kmh,
+            patched.min_stop_minutes,
+            patched.idle_minutes,
+            patched.continuous_driving_minutes,
+            patched.maintenance_interval_km,
+            patched.server_port,
+        ),
+        (12, 14, 5, 10, 7, 120, 0, 5024)
+    );
+    let bad = s
+        .update_settings(&SettingsPatch {
+            idle_minutes: Some(2),
+            continuous_driving_minutes: Some(721),
+            ..SettingsPatch::default()
+        })
+        .await
+        .unwrap_err();
+    assert!(matches!(bad, StoreError::Invalid(_)), "{bad:?}");
+    assert_eq!(
+        s.settings().await.unwrap(),
+        patched,
         "rejected patch changes nothing"
     );
 

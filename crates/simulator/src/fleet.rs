@@ -14,12 +14,12 @@
 
 use gt06::{DateTime, GpsInfo, Lbs, Packet, UploadMode};
 
-use crate::{Route, SimError};
+use crate::{Route, SimError, santa_cruz_routes};
 
 /// What a vehicle of the fleet does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Behavior {
-    /// Drives a ring at 40-55 km/h with short traffic-light stops; parks (ACC off) for 5 min
+    /// Drives at 40-55 km/h with short traffic-light stops; parks (ACC off) for 5 min
     /// after about 20 min of driving.
     Commuter,
     /// Drives the 4th ring with bursts above 80 km/h.
@@ -138,10 +138,6 @@ const START_ODOMETER_KM: [f64; 10] = [
     9_760.0,
 ];
 
-/// Plaza 24 de Septiembre, centre of Santa Cruz de la Sierra.
-const CENTRE: (f64, f64) = (-17.7834, -63.1821);
-const KM_PER_DEG_LAT: f64 = 111.2;
-
 /// Normal driving limits, km/h per second (the speed test allows about 7).
 const NORMAL_ACCEL: f64 = 3.0;
 const NORMAL_BRAKE: f64 = 5.0;
@@ -152,7 +148,8 @@ const HARSH_ACCEL: f64 = 15.0;
 const HARSH_BRAKE: f64 = 18.0;
 /// Speed reached by a harsh pull-away.
 const HARSH_TOP: f64 = 60.0;
-/// Speed through a corner of 30 degrees or more.
+/// Speed through a real turn of 30 degrees or more (a corner or a roundabout; small bends
+/// of the road polyline are not turns, see [`Route`]).
 const CORNER_KMH: f64 = 30.0;
 /// Heading change (degrees) that triggers an upload-mode-2 point.
 const HEADING_CHANGE_DEG: i32 = 30;
@@ -164,80 +161,33 @@ const COMMUTE_SECS: u64 = 1_200;
 /// Bolivia.
 const MCC_BOLIVIA: u16 = 736;
 
-/// Approximate ring road (anillo) around the centre: an octagon of `radius_km`.
-fn ring(radius_km: f64) -> Vec<(f64, f64)> {
-    let km_per_deg_lon = KM_PER_DEG_LAT * CENTRE.0.to_radians().cos();
-    (0..8)
-        .map(|k| {
-            let a = (f64::from(k) * 45.0 + 22.5).to_radians();
-            (
-                CENTRE.0 + radius_km * a.cos() / KM_PER_DEG_LAT,
-                CENTRE.1 + radius_km * a.sin() / km_per_deg_lon,
-            )
-        })
-        .collect()
-}
-
-/// Route of vehicle `index`: rings and radial avenues of Santa Cruz (approximate).
-fn route(index: usize) -> Result<Route, SimError> {
+/// Route of vehicle `index` (0..10): a closed loop on real streets of Santa Cruz de la
+/// Sierra, generated once from OpenStreetMap road geometry (map data © OpenStreetMap
+/// contributors, ODbL) by `crates/simulator/tools/gen-routes.py`. Consecutive points are at
+/// most 30 m apart.
+pub fn route(index: usize) -> Result<Route, SimError> {
     let points = match index {
-        // 2do anillo.
-        0 => ring(2.0),
-        // Plaza → Av. Brasil → 4to anillo → Av. Alemana → Av. Busch.
-        1 => vec![
-            (-17.7834, -63.1821),
-            (-17.7840, -63.1720),
-            (-17.7850, -63.1560),
-            (-17.7850, -63.1400),
-            (-17.7620, -63.1460),
-            (-17.7500, -63.1550),
-            (-17.7700, -63.1680),
-            (-17.7760, -63.1760),
-        ],
-        // 4to anillo: long straight stretches for the speeding bursts.
-        2 => ring(4.5),
-        // 3er anillo.
-        3 => ring(3.2),
-        // Casco viejo blocks around the plaza.
-        4 | 9 => vec![
-            (-17.7790, -63.1870),
-            (-17.7790, -63.1770),
-            (-17.7880, -63.1770),
-            (-17.7880, -63.1870),
-        ],
-        // Equipetrol: Av. San Martín → 4to anillo → Av. Banzer → 2do anillo.
-        5 => vec![
-            (-17.7700, -63.1950),
-            (-17.7550, -63.2050),
-            (-17.7450, -63.1920),
-            (-17.7660, -63.1860),
-        ],
-        // North: Av. Cristo Redentor → 6to anillo → Av. Alemana → 2do anillo.
-        6 => vec![
-            (-17.7650, -63.1800),
-            (-17.7450, -63.1780),
-            (-17.7250, -63.1720),
-            (-17.7330, -63.1450),
-            (-17.7500, -63.1550),
-            (-17.7700, -63.1680),
-        ],
-        // South: Av. Grigotá → 4to anillo → Av. Santos Dumont → 2do anillo.
-        7 => vec![
-            (-17.7920, -63.1870),
-            (-17.8150, -63.2000),
-            (-17.8250, -63.1750),
-            (-17.8000, -63.1780),
-            (-17.7930, -63.1810),
-        ],
-        // West: Av. Roca y Coronado → 4to anillo → 2do anillo → Av. San Martín.
-        _ => vec![
-            (-17.7840, -63.2000),
-            (-17.7830, -63.2250),
-            (-17.7620, -63.2190),
-            (-17.7700, -63.1950),
-        ],
+        // SIM 01: the whole 2do anillo.
+        0 => santa_cruz_routes::SEGUNDO_ANILLO,
+        // SIM 02: Av. Alemania → 4to anillo → Av. Virgen de Cotoca → Av. Brasil → 2do anillo.
+        1 => santa_cruz_routes::AV_BRASIL,
+        // Speeding: the whole 4to anillo, long stretches between roundabouts.
+        2 => santa_cruz_routes::CUARTO_ANILLO,
+        // Harsh: Av. Grigotá → 4to anillo west and north → Av. Cristo Redentor → 3er anillo.
+        3 => santa_cruz_routes::ANILLOS_OESTE,
+        // Idle and parked: the 1er anillo around the casco viejo.
+        4 | 9 => santa_cruz_routes::PRIMER_ANILLO,
+        // Delivery, Equipetrol: Av. San Martín → 3er anillo → Av. Cristo Redentor → 2do anillo.
+        5 => santa_cruz_routes::EQUIPETROL,
+        // Long driver, north: Av. Cristo Redentor → 4to anillo → Av. Mutualista → 2do anillo.
+        6 => santa_cruz_routes::NORTE,
+        // Maintenance, south: Av. Santos Dumont → 4to anillo → Av. Grigotá → 2do anillo.
+        7 => santa_cruz_routes::SUR,
+        // Offline, west: Av. Roca y Coronado → 3er anillo → Av. San Martín → 2do anillo.
+        8 => santa_cruz_routes::OESTE,
+        _ => return Err(SimError::Config(format!("fleet has no vehicle {index}"))),
     };
-    Route::new(points)
+    Route::new(points.to_vec())
 }
 
 /// Report interval of the fleet scenario for a configured interval: whole seconds, at least

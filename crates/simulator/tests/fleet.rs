@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
 use gt06::{FrameDecoder, Packet, UploadMode, ack};
-use simulator::fleet::{Behavior, VEHICLES, VehicleSim};
+use simulator::fleet::{self, Behavior, VEHICLES, VehicleSim};
 use simulator::{Route, Scenario, SimConfig, spawn};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -420,6 +420,202 @@ fn upload_modes_interval_heading_change_and_acc_change_appear() {
         modes.extend(reports.iter().map(|r| u8::from(r.mode)));
     }
     assert_eq!(modes, BTreeSet::from([0, 2, 3]));
+}
+
+// ------------------------------------------------------------------ real-street routes
+// realistic-tracking L5: loops generated once from OpenStreetMap road geometry.
+
+const KM_PER_DEG_LAT: f64 = 111.2;
+
+/// Local metres east / north of `origin` (equirectangular, exact enough within a city).
+fn local_m(origin: (f64, f64), p: (f64, f64)) -> (f64, f64) {
+    let x = (p.1 - origin.1) * KM_PER_DEG_LAT * 1000.0 * origin.0.to_radians().cos();
+    let y = (p.0 - origin.0) * KM_PER_DEG_LAT * 1000.0;
+    (x, y)
+}
+
+fn dist_m(a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (x, y) = local_m(a, b);
+    x.hypot(y)
+}
+
+/// Distance (m) from `p` to segment `a`-`b`, and where along the segment (0..=1).
+fn to_segment_m(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+    let (bx, by) = local_m(a, b);
+    let (px, py) = local_m(a, p);
+    let len2 = bx * bx + by * by;
+    let t = if len2 > 0.0 {
+        ((px * bx + py * by) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    ((px - t * bx).hypot(py - t * by), t)
+}
+
+/// Closed-loop segments of a route: `(start, end)` including the last back to the first.
+fn segments(points: &[(f64, f64)]) -> Vec<((f64, f64), (f64, f64))> {
+    (0..points.len())
+        .map(|i| (points[i], points[(i + 1) % points.len()]))
+        .collect()
+}
+
+/// Distance (m) from `p` to the polyline and the distance along the loop of its projection.
+fn project(points: &[(f64, f64)], p: (f64, f64)) -> (f64, f64) {
+    let mut along = 0.0;
+    let mut best = (f64::MAX, 0.0);
+    for (a, b) in segments(points) {
+        let len = dist_m(a, b);
+        let (d, t) = to_segment_m(p, a, b);
+        if d < best.0 {
+            best = (d, along + t * len);
+        }
+        along += len;
+    }
+    best
+}
+
+/// Point at `s` metres along the loop (wraps around).
+fn point_at(points: &[(f64, f64)], s: f64) -> (f64, f64) {
+    let total: f64 = segments(points).iter().map(|(a, b)| dist_m(*a, *b)).sum();
+    let mut s = s.rem_euclid(total);
+    for (a, b) in segments(points) {
+        let len = dist_m(a, b);
+        if s <= len && len > 0.0 {
+            let t = s / len;
+            return (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+        }
+        s -= len;
+    }
+    points[0]
+}
+
+fn heading_deg(a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (x, y) = local_m(a, b);
+    x.atan2(y).to_degrees().rem_euclid(360.0)
+}
+
+/// Heading change (degrees, 0..=180) of the road between 20 m before and 20 m after `s`.
+fn road_turn_deg(points: &[(f64, f64)], s: f64) -> f64 {
+    let (before, here, after) = (
+        point_at(points, s - 20.0),
+        point_at(points, s),
+        point_at(points, s + 20.0),
+    );
+    let diff = (heading_deg(here, after) - heading_deg(before, here)).rem_euclid(360.0);
+    diff.min(360.0 - diff)
+}
+
+#[test]
+fn every_fleet_route_is_a_closed_loop_of_points_at_most_30_m_apart() {
+    for (i, v) in VEHICLES.iter().enumerate() {
+        let route = fleet::route(i).unwrap();
+        let points = route.points();
+        assert!(points.len() >= 40, "{}: {} points", v.name, points.len());
+        for (k, (a, b)) in segments(points).into_iter().enumerate() {
+            let d = dist_m(a, b);
+            assert!(
+                (0.5..=30.5).contains(&d),
+                "{}: segment {k} of {} is {d:.1} m ({a:?} -> {b:?}); the last one closes the loop",
+                v.name,
+                points.len()
+            );
+        }
+    }
+}
+
+#[test]
+fn every_fleet_route_point_is_inside_santa_cruz() {
+    for (i, v) in VEHICLES.iter().enumerate() {
+        for p in fleet::route(i).unwrap().points() {
+            assert!(
+                (LAT_MIN..=LAT_MAX).contains(&p.0) && (LON_MIN..=LON_MAX).contains(&p.1),
+                "{}: {p:?} outside Santa Cruz",
+                v.name
+            );
+        }
+    }
+}
+
+#[test]
+fn fleet_vehicles_drive_on_the_stored_road_polyline() {
+    for (i, v) in VEHICLES.iter().enumerate() {
+        let route = fleet::route(i).unwrap();
+        let points = route.points();
+        let longest = segments(points)
+            .iter()
+            .map(|(a, b)| dist_m(*a, *b))
+            .fold(0.0, f64::max);
+        assert!(
+            longest <= 30.5,
+            "{}: road segment of {longest:.1} m",
+            v.name
+        );
+        for r in run(i, HOUR / 2) {
+            let (off, _) = project(points, (r.lat, r.lon));
+            assert!(off <= 3.0, "{}: {r:?} is {off:.1} m off the road", v.name);
+        }
+    }
+}
+
+#[test]
+fn fleet_routes_carry_the_openstreetmap_attribution() {
+    const ODBL: &str = "© OpenStreetMap contributors, ODbL";
+    let data = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/santa_cruz_routes.rs"
+    ))
+    .expect("generated route data is committed in crates/simulator/src");
+    assert!(data.contains(ODBL), "attribution next to the route data");
+    let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md"))
+        .expect("README.md");
+    let section = readme
+        .split("## Optional: simulate 10 vehicles locally")
+        .nth(1)
+        .and_then(|s| s.split("\n## ").next())
+        .expect("README simulator section");
+    assert!(
+        section.contains(ODBL),
+        "attribution in the README simulator section"
+    );
+}
+
+#[test]
+fn fleet_vehicles_slow_down_on_real_turns_only() {
+    let mut at_turns = 0;
+    for (i, v) in VEHICLES.iter().enumerate() {
+        if v.behavior == Behavior::Parked {
+            continue;
+        }
+        let route = fleet::route(i).unwrap();
+        let points = route.points();
+        let reports = run(i, HOUR);
+        for r in &reports {
+            let (_, s) = project(points, (r.lat, r.lon));
+            let turn = road_turn_deg(points, s);
+            if turn >= 45.0 {
+                at_turns += 1;
+                assert!(
+                    r.speed <= 40.0,
+                    "{}: {} km/h through a {turn:.0}° turn: {r:?}",
+                    v.name,
+                    r.speed
+                );
+            }
+        }
+        // Small bends of the road do not slow the ring drivers down: most of the time they
+        // drive near their cruise speed.
+        if matches!(v.behavior, Behavior::Commuter | Behavior::LongDriver) {
+            let moving: Vec<&Report> = reports.iter().filter(|r| r.speed > 0.0).collect();
+            let cruising = moving.iter().filter(|r| r.speed >= 35.0).count();
+            assert!(
+                cruising * 2 >= moving.len(),
+                "{}: {cruising} of {} moving reports at 35 km/h or more",
+                v.name,
+                moving.len()
+            );
+        }
+    }
+    assert!(at_turns >= 20, "{at_turns} reports at real turns");
 }
 
 // ------------------------------------------------------------------ live TCP run

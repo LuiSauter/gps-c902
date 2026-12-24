@@ -125,6 +125,8 @@ Use `--scenario alarms` for SOS and power-cut alarms, or `--scenario offline` fo
 
 The `fleet` scenario drives 10 simulated vehicles around Santa Cruz de la Sierra, each with its own behavior: two normal drivers, speeding above 80 km/h, harsh acceleration and braking, idling with the engine on, a delivery van with long stops, a long continuous drive, an odometer crossing 5,000 km, a vehicle that loses coverage and re-uploads its positions, and one parked. They report every 5 seconds.
 
+The vehicles drive closed loops on real streets of the city (the 1er, 2do, 3er and 4to anillo, Av. Brasil, Av. Alemania, Av. Cristo Redentor, Av. San Martín, Av. Grigotá, Av. Santos Dumont, Av. Roca y Coronado and others), slowing down at corners and roundabouts. The loops were generated once from OpenStreetMap road data with `crates/simulator/tools/gen-routes.py` (one request to the public OSRM router) and are stored in `crates/simulator/src/santa_cruz_routes.rs`; the simulator, its build and its tests never use the network. Map data © OpenStreetMap contributors, ODbL (https://www.openstreetmap.org/copyright).
+
 Use it **only against your local server** (localhost). Never point it, or the registration below, at the production server: the simulated vehicles are test data.
 
 1. Start the backend (step 4) and the frontend (step 6), and log in once at http://localhost:5173.

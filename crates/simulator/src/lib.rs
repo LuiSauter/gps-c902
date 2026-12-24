@@ -12,6 +12,7 @@
 mod device;
 pub mod fleet;
 mod route;
+mod santa_cruz_routes;
 
 use std::time::Duration;
 

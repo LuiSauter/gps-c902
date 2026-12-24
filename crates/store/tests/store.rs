@@ -243,6 +243,153 @@ async fn migration_0003_adds_navigation_settings_and_event_types() {
     }
 }
 
+/// The stored `devices.profile` of a device.
+async fn stored_profile(store: &Store, id: i64) -> Value {
+    sqlx::query_scalar("SELECT profile FROM devices WHERE id = $1")
+        .bind(id)
+        .fetch_one(store.pool())
+        .await
+        .unwrap()
+}
+
+/// `devices.profile` of a device created with the column default.
+async fn default_profile_column(store: &Store, imei: &str) -> Value {
+    let id: i64 = sqlx::query_scalar("INSERT INTO devices (imei) VALUES ($1) RETURNING id")
+        .bind(imei)
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    stored_profile(store, id).await
+}
+
+#[tokio::test]
+async fn migration_0004_on_an_empty_database_has_no_jammer_default() {
+    let db = TestDb::empty().await;
+    db.store.migrate().await.expect("first run");
+    db.store.migrate().await.expect("second run is a no-op");
+    let column = default_profile_column(&db.store, "860000000000001").await;
+    assert_eq!(
+        column,
+        serde_json::to_value(ConfigProfile::default()).unwrap(),
+        "the column default equals ConfigProfile::default()"
+    );
+    assert!(column.get("jammer").is_none(), "{column}");
+}
+
+#[tokio::test]
+async fn migration_0004_removes_jammer_and_reapplies_profiles_that_had_it_on() {
+    let db = TestDb::empty().await;
+    let up_to_0003 = sqlx::migrate::Migrator {
+        migrations: std::borrow::Cow::Owned(MIGRATOR.iter().take(3).cloned().collect()),
+        ignore_missing: false,
+        locking: true,
+        no_tx: false,
+    };
+    up_to_0003
+        .run(db.store.pool())
+        .await
+        .expect("0001-0003 apply");
+    let pool = db.store.pool();
+    // jammer on and applied, jammer off and applied, jammer on and never applied.
+    let insert = |imei: &'static str, jammer: bool, applied: bool| async move {
+        sqlx::query_scalar::<_, i64>(
+            "INSERT INTO devices (imei, profile, profile_updated_at, profile_applied_at)
+             VALUES ($1, jsonb_set(
+                 '{\"timer_acc_on_secs\": 15, \"timer_acc_off_secs\": 600,
+                   \"alarms\": {\"vibration\": {\"enabled\": false, \"mode\": \"gprs_sms\"},
+                              \"power_cut\": {\"enabled\": true, \"mode\": \"gprs\"},
+                              \"acc_on\": {\"enabled\": true, \"mode\": \"gprs\"},
+                              \"acc_off\": {\"enabled\": true, \"mode\": \"gprs\"},
+                              \"sos\": {\"enabled\": true, \"mode\": \"gprs_sms_call\"}},
+                   \"center_numbers\": [\"+59170000001\"], \"v3_protocol\": true,
+                   \"ext_voltage_report\": false, \"iccid_report\": true,
+                   \"timezone\": \"W,4,0\", \"overspeed_kmh\": 90}'::jsonb,
+                 '{jammer}', to_jsonb($2::boolean)),
+                     now() - interval '2 hours',
+                     CASE WHEN $3 THEN now() - interval '1 hour' END)
+             RETURNING id",
+        )
+        .bind(imei)
+        .bind(jammer)
+        .bind(applied)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    };
+    let on_applied = insert("860000000000001", true, true).await;
+    let off_applied = insert("860000000000002", false, true).await;
+    let on_never = insert("860000000000003", true, false).await;
+    let before: Vec<(
+        i64,
+        Value,
+        chrono::DateTime<chrono::Utc>,
+        Option<chrono::DateTime<chrono::Utc>>,
+    )> = sqlx::query_as(
+        "SELECT id, profile, profile_updated_at, profile_applied_at FROM devices ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        default_profile_column(&db.store, "860000000000009").await["jammer"],
+        false,
+        "the 0001 default still has jammer"
+    );
+
+    db.store.migrate().await.expect("0004 applies");
+    db.store.migrate().await.expect("re-run is a no-op");
+
+    for (id, profile, updated, applied) in &before {
+        let mut expected = profile.clone();
+        expected.as_object_mut().unwrap().remove("jammer");
+        assert_eq!(
+            stored_profile(&db.store, *id).await,
+            expected,
+            "device {id}"
+        );
+        let d = db.store.device(*id).await.unwrap().unwrap();
+        assert_eq!(
+            d.profile_applied_at, *applied,
+            "device {id} keeps its apply time"
+        );
+        if *id == on_applied {
+            assert!(
+                d.profile_pending(),
+                "jammer was on: the profile is sent again"
+            );
+            assert!(d.profile_updated_at > applied.unwrap());
+        } else {
+            assert_eq!(d.profile_updated_at, *updated, "device {id}");
+        }
+    }
+    assert!(
+        !db.store
+            .device(off_applied)
+            .await
+            .unwrap()
+            .unwrap()
+            .profile_pending()
+    );
+    assert!(
+        db.store
+            .device(on_never)
+            .await
+            .unwrap()
+            .unwrap()
+            .profile_pending()
+    );
+    let with_key: i64 = sqlx::query_scalar("SELECT count(*) FROM devices WHERE profile ? 'jammer'")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(with_key, 0);
+    let column = default_profile_column(&db.store, "860000000000010").await;
+    assert_eq!(
+        column,
+        serde_json::to_value(ConfigProfile::default()).unwrap()
+    );
+}
+
 #[tokio::test]
 async fn navigation_event_types_round_trip_through_the_store() {
     let db = TestDb::new().await;
@@ -928,7 +1075,6 @@ async fn device_json_matches_the_api_contract() {
             "v3_protocol",
             "ext_voltage_report",
             "iccid_report",
-            "jammer",
             "timezone",
             "overspeed_kmh",
         ])

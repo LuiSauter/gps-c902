@@ -1,8 +1,11 @@
 // Command panel (F06, F27-F30, F45, F46). Operators only; viewers see a read-only note.
+// Vehicle control is manual only: the cut asks for the plate or CORTAR, the restore asks for
+// confirmation, both send {"confirm": true} and the server runs them only while the device is
+// online (never queued). The raw field refuses vehicle-control texts (error under the field).
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api/client';
-import type { CommandRequest, Device } from '../api/types';
+import type { Command, CommandRequest, Device } from '../api/types';
 import { useAuth } from '../auth/auth';
 import { es } from '../i18n/es';
 import { applyLiveMessage } from '../live/reducer';
@@ -15,14 +18,23 @@ export function CommandPanel({ device, maxSpeedKmh }: { device: Device; maxSpeed
   const [cutOpen, setCutOpen] = useState(false);
   const [raw, setRaw] = useState('');
   const [sentNote, setSentNote] = useState(false);
+  const onSent = (cmd: Command) => {
+    applyLiveMessage(qc, { type: 'command', data: cmd });
+    setSentNote(true);
+    setTimeout(() => setSentNote(false), 3000);
+  };
   const send = useMutation({
     mutationFn: (cmd: CommandRequest) => api.sendCommand(device.id, cmd),
+    onSuccess: onSent,
+  });
+  const sendRaw = useMutation({
+    mutationFn: (text: string) => api.sendCommand(device.id, { type: 'raw', params: { text } }),
     onSuccess: (cmd) => {
-      applyLiveMessage(qc, { type: 'command', data: cmd });
-      setSentNote(true);
-      setTimeout(() => setSentNote(false), 3000);
+      onSent(cmd);
+      setRaw('');
     },
   });
+  const busy = send.isPending || sendRaw.isPending;
 
   if (!isOperator) {
     return (
@@ -33,7 +45,14 @@ export function CommandPanel({ device, maxSpeedKmh }: { device: Device; maxSpeed
     );
   }
 
-  const simple = (type: CommandRequest['type']) => send.mutate({ type, params: {} } as CommandRequest);
+  const restore = () => {
+    sendRaw.reset();
+    send.mutate({ type: 'engine_restore', params: { confirm: true } });
+  };
+  const simple = (type: 'position_query' | 'status_query' | 'param_query' | 'version_query' | 'reset') => {
+    sendRaw.reset();
+    send.mutate({ type, params: {} });
+  };
 
   return (
     <section className="card">
@@ -46,29 +65,29 @@ export function CommandPanel({ device, maxSpeedKmh }: { device: Device; maxSpeed
         <button
           type="button"
           className="btn-primary"
-          disabled={send.isPending}
-          onClick={() => window.confirm(es.commands.restoreConfirm) && simple('engine_restore')}
+          disabled={busy}
+          onClick={() => window.confirm(es.commands.restoreConfirm) && restore()}
         >
           {es.commands.engineRestore}
         </button>
       </div>
       <h4>{es.commands.queries}</h4>
       <div className="btn-row">
-        <button type="button" disabled={send.isPending} onClick={() => simple('position_query')}>
+        <button type="button" disabled={busy} onClick={() => simple('position_query')}>
           {es.commands.types.position_query}
         </button>
-        <button type="button" disabled={send.isPending} onClick={() => simple('status_query')}>
+        <button type="button" disabled={busy} onClick={() => simple('status_query')}>
           {es.commands.types.status_query}
         </button>
-        <button type="button" disabled={send.isPending} onClick={() => simple('param_query')}>
+        <button type="button" disabled={busy} onClick={() => simple('param_query')}>
           {es.commands.types.param_query}
         </button>
-        <button type="button" disabled={send.isPending} onClick={() => simple('version_query')}>
+        <button type="button" disabled={busy} onClick={() => simple('version_query')}>
           {es.commands.types.version_query}
         </button>
         <button
           type="button"
-          disabled={send.isPending}
+          disabled={busy}
           onClick={() => window.confirm(es.commands.resetConfirm) && simple('reset')}
         >
           {es.commands.types.reset}
@@ -80,7 +99,8 @@ export function CommandPanel({ device, maxSpeedKmh }: { device: Device; maxSpeed
           ev.preventDefault();
           const text = raw.trim();
           if (!text) return;
-          send.mutate({ type: 'raw', params: { text } }, { onSuccess: () => setRaw('') });
+          send.reset();
+          sendRaw.mutate(text);
         }}
       >
         <label htmlFor={`raw-${device.id}`}>{es.commands.raw}</label>
@@ -94,10 +114,11 @@ export function CommandPanel({ device, maxSpeedKmh }: { device: Device; maxSpeed
             autoCapitalize="characters"
             autoComplete="off"
           />
-          <button type="submit" disabled={send.isPending || !raw.trim()}>
+          <button type="submit" disabled={busy || !raw.trim()}>
             {es.commands.rawSend}
           </button>
         </div>
+        <ErrorBox error={sendRaw.error} />
         <div className="field-hint">{es.commands.rawHint}</div>
       </form>
       {sentNote && <div className="ok-box">{es.commands.sent}</div>}

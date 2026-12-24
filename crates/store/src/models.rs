@@ -285,7 +285,6 @@ pub struct ConfigProfile {
     pub v3_protocol: bool,
     pub ext_voltage_report: bool,
     pub iccid_report: bool,
-    pub jammer: bool,
     pub timezone: String,
     pub overspeed_kmh: Option<u32>,
 }
@@ -300,7 +299,6 @@ impl Default for ConfigProfile {
             v3_protocol: true,
             ext_voltage_report: true,
             iccid_report: true,
-            jammer: false,
             timezone: "W,4,0".to_owned(),
             overspeed_kmh: Some(80),
         }
@@ -646,6 +644,11 @@ pub struct Command {
     pub expires_at: DateTime<Utc>,
 }
 
+/// Command types that act on the vehicle (fuel / engine cut and restore). They are only
+/// accepted for an online device and are never delivered late (see
+/// [`crate::Store::expire_engine_commands`]).
+pub const ENGINE_COMMAND_KINDS: &[&str] = &["engine_cut", "engine_restore"];
+
 /// A command to queue as `pending`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewCommand {
@@ -941,6 +944,6 @@ mod tests {
         );
         assert_eq!(v["timezone"], "W,4,0");
         assert_eq!(v["overspeed_kmh"], 80);
-        assert_eq!(v["jammer"], false);
+        assert!(v.get("jammer").is_none(), "no anti-jamming setting");
     }
 }

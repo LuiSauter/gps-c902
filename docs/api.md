@@ -22,12 +22,13 @@ The contract between `crates/server` (task T9) and the web app in `web/` (task T
 | 403 | `forbidden` | Viewer attempting a write |
 | 404 | `not_found` | Unknown id or `/api` path |
 | 409 | `speed_too_high` | Engine cut refused; `details: {"speed_kmh", "limit_kmh"}` |
+| 409 | `device_offline` | `engine_cut` / `engine_restore` for a device that is not connected (nothing is stored) |
 | 409 | `imei_taken`, `email_taken` | Duplicate (`email_taken` ignores letter case) |
 | 409 | `device_has_history` | Delete of a device with positions |
 | 409 | `cannot_delete_self`, `last_operator` | User admin guards |
 | 422 | `validation_failed` | Field validation; `details: {"field": "..."}` |
 | 422 | `invalid_imei` | IMEI is not 15 digits |
-| 422 | `confirmation_required` | `engine_cut` without `"confirm": true` |
+| 422 | `confirmation_required` | `engine_cut` or `engine_restore` without `"confirm": true` |
 | 422 | `range_too_long` | Time range over 31 days |
 | 429 | `rate_limited` | Login attempts |
 
@@ -79,10 +80,12 @@ The contract between `crates/server` (task T9) and the web app in `web/` (task T
   },
   "center_numbers": ["+59170000000"],  // max 3
   "v3_protocol": true, "ext_voltage_report": true, "iccid_report": true,
-  "jammer": false,
   "timezone": "W,4,0",
   "overspeed_kmh": 80                  // nullable; server-side rule
 }
+// No anti-jamming setting: `JAMMER,ON#` makes the C902 cut the fuel by itself, so the
+// platform always keeps it off. An unknown key such as "jammer" in a profile sent with
+// POST / PATCH is ignored (like any unknown profile key) and never stored.
 
 // Event
 {
@@ -130,18 +133,26 @@ The trip and stop endpoints and reports use the same `stop_speed_kmh` and `min_s
 | type | params |
 |------|--------|
 | `engine_cut` | `{"confirm": true}` (required) |
-| `engine_restore` | `{}` |
+| `engine_restore` | `{"confirm": true}` (required) |
 | `position_query`, `status_query`, `param_query`, `version_query`, `reset` | `{}` |
 | `set_timer` | `{"acc_on_secs": 10, "acc_off_secs": 300}` |
 | `set_alarm` | `{"alarm": "vibration", "enabled": true, "mode": "gprs"}` |
-| `set_jammer` | `{"enabled": false}` |
 | `set_center_numbers` | `{"numbers": ["+591..."]}` (empty list deletes them) |
 | `set_timezone` | `{"value": "W,4,0"}` |
 | `set_v3`, `set_ext_voltage_report`, `set_iccid_report` | `{"enabled": true}` |
 | `apply_profile` | `{}`: sends the whole profile as several commands |
-| `raw` | `{"text": "PARAM#"}` (operator only, audited) |
+| `raw` | `{"text": "PARAM#"}` (operator only, audited; no vehicle-control texts, see below) |
 
-**Engine cut guard:** if the last position is fresher than 2 minutes and its speed is above `settings.engine_cut_max_speed_kmh`, the server answers `409 {"error": {"code": "speed_too_high"}}`. Commands for offline devices stay `pending` until the device reconnects or the command expires after 24 h.
+`set_jammer` is not a type an operator can send (`422 validation_failed`, `details.field` `"type"`, like any unknown type); it only appears in the history as the fixed `JAMMER,OFF#` (`{"enabled": false}`) of every profile application, and in older rows.
+
+**Vehicle control is manual only.** Nothing in the platform cuts or restores the engine or fuel by itself or from a setting; only an operator's confirmed `engine_cut` / `engine_restore` does:
+
+- **Confirmation:** `engine_cut` and `engine_restore` need `{"confirm": true}`; without it the answer is `422 confirmation_required` and nothing is stored.
+- **Online only, never queued:** both are accepted only while the device is connected; otherwise `409 device_offline` and nothing is stored. An accepted one expires `FLEET_COMMAND_TIMEOUT_SECS` after the request (`expires_at`) instead of after 24 h. If it was not written to the device by then, or the device disconnects or logs in again, or the server restarts before it was written, it ends `expired` (with an `error` saying why, except for the plain timeout) and is never sent afterwards.
+- **Engine cut guard:** if the last position is fresher than 2 minutes and its speed is above `settings.engine_cut_max_speed_kmh`, the server answers `409 {"error": {"code": "speed_too_high"}}`. The guard only refuses; it never sends anything.
+- **`raw` restrictions:** a text whose command word (after trimming, the leading letters, any letter case, with or without arguments and `#`) is `RELAY`, `DYD`, `HFYD` or `JAMMER` answers `422 validation_failed` with `details.field` `"text"` (message: use `engine_cut` / `engine_restore`) and nothing is stored. Every other raw text behaves as before.
+
+Every other command type for an offline device stays `pending` until the device reconnects or the command expires after 24 h (`FLEET_COMMAND_EXPIRY_HOURS`).
 
 ```jsonc
 // Trip
@@ -240,7 +251,7 @@ Interpretations the server makes where this contract leaves room. The web relies
 - **Errors:** a body that is not a JSON object, has bad syntax or wrong field types is `400 invalid_request`; a non-numeric `{id}` and any unknown `/api` path or method are `404 not_found`. A database constraint without a specific code is `409 conflict`; database-side validation is `422 validation_failed`; anything unexpected is `500 internal_error` (cause logged, never sent). The database being down makes `GET /api/health` answer `503 internal_error`.
 - **Push without VAPID keys:** `GET /api/push/vapid-public-key`, `POST` and `DELETE /api/push/subscribe` answer `404 not_found`; the web treats that as "notifications not configured".
 - **Command password for viewers:** `GET /api/settings` omits `command_password`, and every `Command.text` a viewer receives (lists, `GET /api/commands/{id}`, live `command` messages) shows `DYD`, `HFYD` and `DWXX` passwords as `******`. Audit entries are always masked.
-- **`apply_profile`** queues 12 commands in this order: `set_timer`, `set_alarm` for vibration, power_cut, acc_on, acc_off and sos, `set_center_numbers` (an empty list sends `CENTER,D#`), `set_v3`, `set_ext_voltage_report`, `set_iccid_report`, `set_jammer`, `set_timezone`. It answers `202` with the **first** command; the rest appear in `GET /api/devices/{id}/commands` and on the live stream. `overspeed_kmh` is a server rule and sends nothing.
+- **`apply_profile`** queues 12 commands in this order: `set_timer`, `set_alarm` for vibration, power_cut, acc_on, acc_off and sos, `set_center_numbers` (an empty list sends `CENTER,D#`), `set_v3`, `set_ext_voltage_report`, `set_iccid_report`, `set_jammer` (always `JAMMER,OFF#`), `set_timezone`. It answers `202` with the **first** command; the rest appear in `GET /api/devices/{id}/commands` and on the live stream. `overspeed_kmh` is a server rule and sends nothing.
 - **Profile `PATCH`:** a never-applied profile only changes the stored profile (it is sent on the device's first login). An applied profile re-queues only the settings whose device text changed.
 - **`set_alarm`:** `mode` is optional (default `gprs`). `power_cut` also accepts `detect_secs` and `min_charge_secs` (`POWERALM` T1/T2; defaults 5 s and 300 s, to be confirmed in field test T1).
 - **Field limits:** device and geofence `name` 1–100 characters (create and edit trim surrounding spaces); geofence `color` `#rrggbb`; center numbers: up to 3, optional `+` and 6–15 digits; `timer_acc_on_secs` 5–60, `timer_acc_off_secs` 5–1800, `overspeed_kmh` 1–250 or `null`; `timezone` `E|W,hours,minutes`; user `email`: one `@`, no spaces, a dot in the domain, at most 254 characters, trimmed and stored in lower case (field `email` of `validation_failed`); `GET /api/events` returns at most 500 rows; `GET /api/devices/{id}/commands` the latest 100. `GET /api/devices/{id}/setup-sms` answers `422 validation_failed` (`apn`) until the APN is set in the settings.
@@ -252,6 +263,7 @@ Interpretations the server makes where this contract leaves room. The web relies
 **Server (`crates/server`)**
 
 - **Command lifecycle:** `pending` → `sent` (when the `0x80` frame is written) → `acknowledged`, or `failed` when the device reply contains `error`, `fail`, `invalid` or `wrong`, or when no reply arrives within `FLEET_COMMAND_TIMEOUT_SECS`. The firmware's "Already in the state…" replies count as `acknowledged` but create no `fuel_cut` / `fuel_restore` event. Commands left `sent` by a stopped server are `failed` on the next start. The live `pending` message is always published before `sent`.
+- **Engine commands are never delivered late:** a `pending` `engine_cut` / `engine_restore` is `expired` when its device's session ends (any reason, including server shutdown), when the device logged in again after the request, when the dispatcher finds the device offline, and for every such command at server start; past its `expires_at` (`FLEET_COMMAND_TIMEOUT_SECS` after the request) the dispatcher skips it and the expiry job marks it `expired`. Each change is published as a `command` live message.
 - **Profile applied:** queueing the profile sets `profile_applied_at`; when the device has acknowledged the last outstanding profile command, the server sets it again to that time and publishes `device_updated`.
 - **`device_offline`** events are created when a device's session ends (closed, idle timeout, kicked), not when the server itself shuts down or a new login replaces the session.
 - **Unknown IMEIs** still get ACKs and their raw packets are kept, but no position, status or event is stored until the device is registered; registering it takes effect without a reconnect.

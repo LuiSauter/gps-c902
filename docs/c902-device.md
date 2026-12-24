@@ -88,7 +88,7 @@ The plan refers to these IDs. Every ID is mapped to a plan task in `docs/plan.md
 | F22 | Internal battery low | ✅ | code `0x19` |
 | F23 | Device removal (tamper) | ⚙️ | code `0x13` |
 | F24 | Harsh acceleration / braking | ⚙️ | codes `0xF0`/`0xF1` |
-| F25 | Jammer detection, **cuts fuel automatically** | ✅ optional | `JAMMER,ON#` |
+| F25 | Jammer detection, **cuts fuel automatically** | ❌ never enabled: the platform always sends `JAMMER,OFF#` with the profile (vehicle control is manual only) | `JAMMER,OFF#` |
 | F26 | Alarm delivery mode and up to 3 center numbers | ✅ | `M`: 0 GPRS, 1 +SMS, 2 +call; `CENTER,A,n1,n2,n3#` |
 
 ### Remote control
@@ -96,6 +96,8 @@ The plan refers to these IDs. Every ID is mapped to a plan task in `docs/plan.md
 |----|---------|--------|---------|
 | F27 | Cut fuel / power (external relay) | ✅ | SMS `RELAY,1#`, GPRS `DYD,000000#` |
 | F28 | Restore fuel / power | ✅ | SMS `RELAY,0#`, GPRS `HFYD,000000#` |
+
+The platform sends F27 / F28 only when an operator confirms them while the device is online; they are never automatic, never queued for later and cannot be sent as free text (`docs/api.md`, "Vehicle control is manual only").
 | F29 | Cut state reported in every heartbeat | ✅ | status bit 7 |
 | F30 | Remote reboot | ✅ | `RESET#` |
 
@@ -159,7 +161,7 @@ Transcribed from a photo of small, rotated print. **Verify every command on the 
 | SOS alarm | `SOSALM,ON,M#` / `SOSALM,OFF#` |
 | SMS time zone | `GMT,A,B,C#` |
 | Listening mode | `monitor#` / `tracker#` (manual shows passwords like `123456`) |
-| Anti-jamming (cuts fuel on detection) | `JAMMER,ON#` / `JAMMER,OFF#` |
+| Anti-jamming (cuts fuel on detection) | `JAMMER,ON#` / `JAMMER,OFF#` (the platform only ever sends `JAMMER,OFF#`) |
 
 Protocol-level settings, sent as `SZCS#...` and queried as `CXCS#...`: `GT06SEL` (V3 location packet), `GT06ICCID` (ICCID report), `GT06IEXVOL` (external voltage report), `GT06METER` (odometer unit).
 

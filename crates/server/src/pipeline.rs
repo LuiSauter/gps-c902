@@ -22,7 +22,7 @@ use tokio::time::Instant;
 use tokio_util::task::TaskTracker;
 
 use crate::directory::{DeviceCache, DeviceInfo};
-use crate::dispatcher::Dispatcher;
+use crate::dispatcher::{Dispatcher, ENGINE_OFFLINE_ERROR};
 use crate::processor::{DeviceProcessor, Shared};
 
 /// Events one device task may hold before the router waits for it.
@@ -337,14 +337,21 @@ async fn handle(ctx: &Context, task: &mut DeviceTask, event: GatewayEvent) -> an
         } => {
             let stale = reason == DisconnectReason::Replaced
                 || task.session.is_some_and(|current| current != session);
-            if stale {
-                return Ok(());
+            if !stale {
+                task.session = None;
             }
-            task.session = None;
             let at = utc(at);
             let Some(device) = ctx.cache.lookup(imei.as_str()).await else {
                 return Ok(());
             };
+            // Engine commands requested while this session was up never wait for the next
+            // one, whatever ended it (manual-vehicle-control L3.3).
+            ctx.dispatcher
+                .expire_engine_commands(device.id, at, ENGINE_OFFLINE_ERROR)
+                .await?;
+            if stale {
+                return Ok(());
+            }
             tracing::info!(%imei, device_id = device.id, %reason, "device offline");
             store.set_device_online(device.id, false, at).await?;
             let last_seen = store

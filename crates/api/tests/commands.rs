@@ -9,6 +9,10 @@ use common::{TestApp, position};
 use serde_json::{Value, json};
 use store::{CommandStatus, DevicePatch};
 
+fn online(app: &TestApp, imei: &str) {
+    app.gateway.online.lock().unwrap().insert(imei.to_owned());
+}
+
 async fn command_count(app: &TestApp, dev: i64) -> usize {
     app.store()
         .list_device_commands(dev, 1000)
@@ -41,6 +45,7 @@ async fn engine_cut_is_refused_while_driving_fast() {
     let app = TestApp::new().await;
     let op = app.operator().await;
     let dev = app.device("860000000000001").await;
+    online(&app, "860000000000001");
     app.store()
         .insert_position(&position(dev, Utc::now() - Duration::seconds(10), 1, 50))
         .await
@@ -89,6 +94,8 @@ async fn engine_cut_with_a_stale_or_slow_position_is_queued() {
     assert_eq!(res.status, StatusCode::OK, "{}", res.text());
     let stale = app.device("860000000000001").await;
     let slow = app.device("860000000000002").await;
+    online(&app, "860000000000001");
+    online(&app, "860000000000002");
     app.store()
         .insert_position(&position(stale, Utc::now() - Duration::minutes(10), 1, 50))
         .await
@@ -121,7 +128,11 @@ async fn engine_cut_with_a_stale_or_slow_position_is_queued() {
             .unwrap()
             .unwrap();
         assert_eq!(stored.status, CommandStatus::Pending);
-        assert!(stored.expires_at > Utc::now() + Duration::hours(23));
+        // Engine commands expire after the command timeout (default 60 s), never 24 h.
+        assert_eq!(
+            stored.expires_at - stored.requested_at,
+            Duration::seconds(60)
+        );
         match live.recv().await.unwrap() {
             LiveMessage::Command(c) => assert_eq!(c.id, stored.id),
             other => panic!("unexpected live message {other:?}"),
@@ -141,8 +152,9 @@ async fn each_command_type_stores_its_device_text() {
     let app = TestApp::new().await;
     let op = app.operator().await;
     let dev = app.device("860000000000001").await;
+    online(&app, "860000000000001");
     let cases = [
-        ("engine_restore", json!({}), "HFYD,000000#"),
+        ("engine_restore", json!({"confirm": true}), "HFYD,000000#"),
         ("position_query", json!({}), "DWXX,000000#"),
         ("status_query", json!({}), "STATUS#"),
         ("param_query", json!({}), "PARAM#"),
@@ -178,8 +190,6 @@ async fn each_command_type_stores_its_device_text() {
             json!({"alarm": "sos", "enabled": true, "mode": "gprs_sms_call"}),
             "SOSALM,ON,2#",
         ),
-        ("set_jammer", json!({"enabled": false}), "JAMMER,OFF#"),
-        ("set_jammer", json!({"enabled": true}), "JAMMER,ON#"),
         (
             "set_center_numbers",
             json!({"numbers": ["+59170000000", "70000001"]}),
@@ -259,7 +269,6 @@ async fn invalid_commands_are_rejected_without_side_effects() {
         json!({"type": "set_center_numbers", "params": {"numbers": ["1", "2", "3", "4"]}}),
         json!({"type": "set_center_numbers", "params": {"numbers": ["+591 700"]}}),
         json!({"type": "set_timezone", "params": {"value": "X,4,0"}}),
-        json!({"type": "set_jammer", "params": {"enabled": "yes"}}),
         json!({"type": "raw", "params": {"text": ""}}),
         json!({"type": "status_query", "params": {"extra": 1}}),
         json!({"type": "status_query", "params": [1]}),
@@ -297,11 +306,12 @@ async fn viewers_see_command_texts_without_the_password() {
     let op = app.operator().await;
     let viewer = app.viewer().await;
     let dev = app.device("860000000000001").await;
+    online(&app, "860000000000001");
     let res = app
         .post(
             &format!("/api/devices/{dev}/commands"),
             &op,
-            json!({"type": "engine_restore"}),
+            json!({"type": "engine_restore", "params": {"confirm": true}}),
         )
         .await;
     let id = res.json()["id"].as_i64().unwrap();
@@ -333,7 +343,7 @@ const FULL_PROFILE_TEXTS: [&str; 12] = [
     "SZCS#GT06SEL=1",
     "SZCS#GT06IEXVOL=1",
     "SZCS#GT06ICCID=1",
-    "JAMMER,ON#",
+    "JAMMER,OFF#",
     "GMT,W,4,0#",
 ];
 
@@ -344,7 +354,6 @@ async fn apply_profile_queues_one_command_per_setting() {
     let dev = app.device("860000000000001").await;
     let mut profile = store::ConfigProfile {
         center_numbers: vec!["+59170000001".into()],
-        jammer: true,
         ..store::ConfigProfile::default()
     };
     profile.alarms.sos.mode = store::AlarmMode::GprsSms;
@@ -431,7 +440,7 @@ async fn changing_an_applied_profile_queues_the_changed_settings() {
     .await;
     assert_eq!(command_count(&app, dev).await, 12);
 
-    profile["jammer"] = json!(true);
+    profile["timer_acc_off_secs"] = json!(600);
     profile["overspeed_kmh"] = json!(90);
     let res = app
         .patch(
@@ -441,14 +450,14 @@ async fn changing_an_applied_profile_queues_the_changed_settings() {
         )
         .await;
     assert_eq!(res.status, StatusCode::OK);
-    assert_eq!(res.json()["profile"]["jammer"], true);
+    assert_eq!(res.json()["profile"]["timer_acc_off_secs"], 600);
     let latest = app.store().list_device_commands(dev, 1).await.unwrap();
     assert_eq!(
         command_count(&app, dev).await,
         13,
-        "only the jammer changed on the device"
+        "only the timer changed on the device"
     );
-    assert_eq!(latest[0].text, "JAMMER,ON#");
+    assert_eq!(latest[0].text, "TIMER,15,600#");
     assert!(
         !app.store()
             .device(dev)

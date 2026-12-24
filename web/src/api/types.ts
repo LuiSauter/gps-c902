@@ -66,7 +66,6 @@ export interface ConfigProfile {
   v3_protocol: boolean;
   ext_voltage_report: boolean;
   iccid_report: boolean;
-  jammer: boolean;
   timezone: string;
   overspeed_kmh: number | null;
 }
@@ -178,7 +177,6 @@ export const COMMAND_TYPES = [
   'reset',
   'set_timer',
   'set_alarm',
-  'set_jammer',
   'set_center_numbers',
   'set_timezone',
   'set_v3',
@@ -187,12 +185,15 @@ export const COMMAND_TYPES = [
   'apply_profile',
   'raw',
 ] as const;
+/** Types an operator can send (docs/api.md). `set_jammer` is not one of them. */
 export type CommandType = (typeof COMMAND_TYPES)[number];
+/** Types found in the command history: also `set_jammer`, the fixed `JAMMER,OFF#` of every profile application (and older rows). */
+export type StoredCommandType = CommandType | 'set_jammer';
 
 /** Params per command type (docs/api.md "Command types and params"). */
 export interface CommandParamsMap {
   engine_cut: { confirm: true };
-  engine_restore: Record<string, never>;
+  engine_restore: { confirm: true };
   position_query: Record<string, never>;
   status_query: Record<string, never>;
   param_query: Record<string, never>;
@@ -200,7 +201,6 @@ export interface CommandParamsMap {
   reset: Record<string, never>;
   set_timer: { acc_on_secs: number; acc_off_secs: number };
   set_alarm: { alarm: AlarmName; enabled: boolean; mode: AlarmMode };
-  set_jammer: { enabled: boolean };
   set_center_numbers: { numbers: string[] };
   set_timezone: { value: string };
   set_v3: { enabled: boolean };
@@ -219,7 +219,7 @@ export type CommandStatus = 'pending' | 'sent' | 'acknowledged' | 'failed' | 'ex
 export interface Command {
   id: number;
   device_id: number;
-  type: CommandType;
+  type: StoredCommandType;
   params: Record<string, unknown>;
   text: string;
   status: CommandStatus;

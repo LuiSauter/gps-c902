@@ -153,7 +153,7 @@ Send each SMS from the test phone and record the reply text in "Notes". Use alar
 | 28 | F18 | `SOSALM,ON,0#`, hold SOS 3 s | `16` with code `01`; see also P3 | | |
 | 29 | F21 | Adjustable supply: lower slowly from 12 V to 10.5 V | `16` with code `0E` (record the threshold); else **S** using the `94`/`00` voltage | | |
 | 30 | F23 | Unplug red, then black, then the whole harness | Any `16` with code `13`? Record; otherwise **N** | | |
-| 31 | F25 | `JAMMER,ON#` then `JAMMER,OFF#` | Replies only. **Do not use a jammer** (illegal); detection is not tested | | |
+| 31 | F25 | `JAMMER,OFF#` only (the platform never enables anti-jamming, because the device would cut fuel by itself) | Reply only. **Do not use a jammer** (illegal); detection is not tested | | |
 | 32 | F19 | Look for a speed setting in `PARAM#` | No command expected: **S** (server rule) | | |
 | 33 | F20 | Look for a fence setting in `PARAM#` | No command expected: **S** (server rule) | | |
 

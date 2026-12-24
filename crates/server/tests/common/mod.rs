@@ -201,6 +201,8 @@ pub struct TestServer {
     pub gt06: SocketAddr,
     pub nominatim: FakeNominatim,
     pub web: TempDir,
+    /// The configuration the server was started with (reused by [`TestServer::restart`]).
+    pub config: Config,
     // Dropped last: the database outlives the server.
     pub db: TestDb,
 }
@@ -234,15 +236,27 @@ impl TestServer {
             command_expiry_check: Duration::from_millis(500),
             ..Timing::default()
         };
-        let running = server::start(config).await.expect("server starts");
+        let running = server::start(config.clone()).await.expect("server starts");
         TestServer {
             http: running.http_addr,
             gt06: running.gt06_addr,
             running: Some(running),
             nominatim,
             web,
+            config,
             db,
         }
+    }
+
+    /// Graceful shutdown, then a new server process over the same database (new ports).
+    pub async fn restart(&mut self) {
+        self.stop().await;
+        let running = server::start(self.config.clone())
+            .await
+            .expect("server restarts");
+        self.http = running.http_addr;
+        self.gt06 = running.gt06_addr;
+        self.running = Some(running);
     }
 
     pub fn base(&self) -> String {

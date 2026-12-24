@@ -31,7 +31,7 @@ describe('viewer role', () => {
     renderWithProviders(<ProfileEditor device={device} />, { user: viewerUser });
     expect(screen.queryByRole('button', { name: es.app.save })).not.toBeInTheDocument();
     expect(screen.getByLabelText(es.profile.timerOn)).toBeDisabled();
-    expect(screen.getByLabelText(es.profile.jammer)).toBeDisabled();
+    expect(screen.getByLabelText(es.profile.iccidReport)).toBeDisabled();
   });
 
   it('hides the acknowledge button for viewers', () => {

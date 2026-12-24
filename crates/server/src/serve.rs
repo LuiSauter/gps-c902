@@ -71,9 +71,11 @@ pub async fn start(config: Config) -> anyhow::Result<Running> {
     admin::ensure_first_admin(&store, &config).await?;
     let offline = store.mark_all_devices_offline().await?;
     let interrupted = dispatcher::fail_interrupted(&store).await?;
+    let engine_expired = dispatcher::expire_undelivered_engine_commands(&store).await?;
     tracing::info!(
         offline,
         interrupted_commands = interrupted,
+        expired_engine_commands = engine_expired,
         "database ready"
     );
 
@@ -121,6 +123,7 @@ pub async fn start(config: Config) -> anyhow::Result<Running> {
     );
     let mut api_config = ApiConfig::new(config.public_url.clone(), config.web_dir.clone());
     api_config.command_expiry = config.command_expiry;
+    api_config.command_timeout = config.gateway.command_timeout;
     let bus: Arc<dyn CommandBus> = Arc::new(dispatcher::Bus(dispatcher.clone()));
     let state = AppState::new(
         store.clone(),

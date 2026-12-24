@@ -16,6 +16,7 @@ const KNOWN: Record<string, string> = {
   last_operator: es.errors.last_operator,
   invalid_imei: es.devices.errors.imei,
   confirmation_required: es.errors.confirmation_required,
+  device_offline: es.errors.device_offline,
   range_too_long: es.time.rangeTooLong,
   rate_limited: es.login.rateLimited,
   network_error: es.errors.network,
@@ -76,6 +77,8 @@ export function errorMessage(e: unknown, ctx: { maxSpeedKmh?: number | undefined
   }
   if (e.code === 'validation_failed') {
     const field = typeof e.details.field === 'string' ? e.details.field : undefined;
+    // `text` is only refused for a vehicle-control raw text (RELAY, DYD, HFYD, JAMMER).
+    if (field === 'text') return es.commands.rawVehicleControl;
     return es.errors.validation_failed(field ? (FIELDS[field] ?? field) : undefined);
   }
   return KNOWN[e.code] ?? es.errors.generic;

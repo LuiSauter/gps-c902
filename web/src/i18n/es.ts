@@ -3,11 +3,11 @@ import type {
   AlarmMode,
   AlarmName,
   CommandStatus,
-  CommandType,
   EventType,
   ReportKind,
   Role,
   Severity,
+  StoredCommandType,
 } from '../api/types';
 
 export const es = {
@@ -146,14 +146,19 @@ export const es = {
     sent: 'Comando enviado.',
     engineCut: 'Cortar motor',
     engineRestore: 'Restablecer motor',
-    restoreConfirm: '¿Restablecer el combustible/energía del vehículo?',
+    restoreConfirm:
+      '¿Restablecer el combustible/energía del vehículo? Solo se ejecuta si el equipo está conectado ahora; nunca queda en cola.',
     resetConfirm: '¿Reiniciar el equipo GPS? Se desconectará unos segundos.',
     raw: 'Comando de texto',
     rawPlaceholder: 'PARAM#',
-    rawHint: 'Solo operadores. Queda registrado en auditoría.',
+    rawHint:
+      'Solo operadores. Queda registrado en auditoría. No acepta textos de corte o restablecimiento (RELAY, DYD, HFYD, JAMMER).',
+    rawVehicleControl:
+      'Este texto controla el vehículo y no se puede enviar como texto libre. Use los botones «Cortar motor» o «Restablecer motor».',
     rawSend: 'Enviar texto',
     queries: 'Consultas',
-    offlineNote: 'El vehículo está desconectado: el comando quedará pendiente hasta que se conecte (vence en 24 h).',
+    offlineNote:
+      'El vehículo está desconectado. El corte y el restablecimiento del motor solo se ejecutan con el equipo conectado y nunca quedan en cola; las demás consultas quedan pendientes hasta que se conecte (vencen en 24 h).',
     cutTitle: 'Confirmar corte de motor',
     cutWarning:
       'El corte de combustible/energía detiene el vehículo. Úselo solo con el vehículo detenido o a muy baja velocidad.',
@@ -189,7 +194,7 @@ export const es = {
       set_iccid_report: 'Reporte de ICCID',
       apply_profile: 'Aplicar perfil',
       raw: 'Texto libre',
-    } satisfies Record<CommandType, string>,
+    } satisfies Record<StoredCommandType, string>,
     statuses: {
       pending: 'Pendiente',
       sent: 'Enviado',
@@ -216,9 +221,6 @@ export const es = {
     v3: 'Protocolo V3 (odómetro)',
     extVoltage: 'Reportar voltaje externo',
     iccidReport: 'Reportar ICCID',
-    jammer: 'Detección de inhibidor (jammer)',
-    jammerWarning:
-      '¡Atención! Con la detección de inhibidor activa, el equipo CORTA EL COMBUSTIBLE automáticamente al detectar una señal de bloqueo.',
     timezone: 'Zona horaria del equipo',
     timezoneHint: 'Formato W,4,0 (oeste, 4 horas, 0 minutos)',
     overspeed: 'Límite de velocidad (km/h)',
@@ -510,7 +512,9 @@ export const es = {
       speed != null && limit != null
         ? `El vehículo va a ${Math.round(speed)} km/h y el máximo para cortar el motor es ${limit} km/h. Espere a que se detenga o reduzca la velocidad e intente de nuevo.`
         : `El vehículo va demasiado rápido para cortar el motor${limit != null ? ` (máximo ${limit} km/h)` : ''}. Espere a que se detenga o reduzca la velocidad e intente de nuevo.`,
-    confirmation_required: 'El corte de motor requiere confirmación.',
+    confirmation_required: 'El corte o restablecimiento del motor requiere confirmación.',
+    device_offline:
+      'El vehículo está desconectado. El corte y el restablecimiento del motor solo se ejecutan con el equipo conectado; no quedan en cola. Intente cuando vuelva a conectarse.',
     imei_taken: 'Ya existe un vehículo con ese IMEI.',
     email_taken: 'Ya existe un usuario con ese correo.',
     device_has_history:

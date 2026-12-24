@@ -3,7 +3,14 @@
 //!
 //! `POST /api/devices/{id}/commands` stores every command as `pending`, hands
 //! it to the [`crate::CommandBus`], publishes a `command` live message and
-//! writes a `command.create` audit entry. `apply_profile` expands the device
+//! writes a `command.create` audit entry.
+//!
+//! Vehicle control is manual only (odd/tasks/manual-vehicle-control.md, L3):
+//! `engine_cut` and `engine_restore` need `{"confirm": true}`, are accepted only
+//! while the device is online (`409 device_offline`) and expire after the
+//! command timeout instead of waiting for the device; `raw` refuses
+//! vehicle-control texts ([`is_vehicle_control_text`]); there is no
+//! anti-jamming setting and applying a profile always sends `JAMMER,OFF#`. `apply_profile` expands the device
 //! profile into one stored command per setting ([`profile_commands`], 12
 //! commands) and answers `202` with the **first** one (`set_timer`); the rest
 //! are visible in `GET /api/devices/{id}/commands` and on the live stream.
@@ -17,7 +24,9 @@ use rules::{EngineCutDecision, check_engine_cut};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use store::{AlarmMode, Command, ConfigProfile, Device, NewCommand, Role, Settings};
+use store::{
+    AlarmMode, Command, ConfigProfile, Device, ENGINE_COMMAND_KINDS, NewCommand, Role, Settings,
+};
 
 use crate::auth::{AuthUser, Operator};
 use crate::error::{ApiError, ApiResult};
@@ -36,7 +45,6 @@ pub const COMMAND_TYPES: &[&str] = &[
     "reset",
     "set_timer",
     "set_alarm",
-    "set_jammer",
     "set_center_numbers",
     "set_timezone",
     "set_v3",
@@ -53,6 +61,28 @@ pub const POWER_ALARM_DETECT_SECS: u16 = 5;
 /// `POWERALM` T2 (minimum charge time) used when `set_alarm` gives no
 /// `min_charge_secs`. Verify in field test T1.
 pub const POWER_ALARM_MIN_CHARGE_SECS: u16 = 300;
+
+/// Kind of the fixed `JAMMER,OFF#` command of every profile application (kept
+/// for history; not accepted by `POST /api/devices/{id}/commands`).
+pub const JAMMER_OFF_KIND: &str = "set_jammer";
+
+/// Command words that act on the vehicle: relay, fuel cut (`DYD`), fuel restore
+/// (`HFYD`) and anti-jamming (which cuts fuel by itself).
+pub const VEHICLE_CONTROL_WORDS: &[&str] = &["RELAY", "DYD", "HFYD", "JAMMER"];
+
+/// `true` when a raw text acts on the vehicle: after trimming, its command word
+/// (the leading ASCII letters) is one of [`VEHICLE_CONTROL_WORDS`], in any case,
+/// with or without arguments and `#`.
+pub fn is_vehicle_control_text(text: &str) -> bool {
+    let trimmed = text.trim();
+    let end = trimmed
+        .find(|c: char| !c.is_ascii_alphabetic())
+        .unwrap_or(trimmed.len());
+    let word = &trimmed[..end];
+    VEHICLE_CONTROL_WORDS
+        .iter()
+        .any(|w| word.eq_ignore_ascii_case(w))
+}
 
 /// Commands returned by `GET /api/devices/{id}/commands`.
 const COMMAND_LIST_LIMIT: i64 = 100;
@@ -112,7 +142,7 @@ struct NoParams {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct EngineCutParams {
+struct ConfirmParams {
     #[serde(default)]
     confirm: Option<Value>,
 }
@@ -238,10 +268,13 @@ fn single(kind: &str, params: Value, text: String) -> Vec<PlannedCommand> {
 /// Validates a command and builds its device text(s). `apply_profile`
 /// expands `profile` ([`profile_commands`]); the others give one command.
 ///
-/// Errors: unknown type → `422 validation_failed` (`type`); bad params →
-/// `422 validation_failed` (`params...`); `engine_cut` without
-/// `"confirm": true` → `422 confirmation_required`. The engine-cut speed
-/// guard needs the latest position and runs in the handler.
+/// Errors: unknown type (`set_jammer` included) → `422 validation_failed`
+/// (`type`); bad params → `422 validation_failed` (`params...`);
+/// `engine_cut` or `engine_restore` without `"confirm": true` →
+/// `422 confirmation_required`; a vehicle-control `raw` text →
+/// `422 validation_failed` (`text`). The online check and the engine-cut
+/// speed guard need the gateway and the latest position and run in the
+/// handler.
 pub fn plan_command(
     kind: &str,
     params: Value,
@@ -259,24 +292,25 @@ pub fn plan_command(
         Ok(single(kind, json!({}), text_of(command)?))
     };
     match kind {
-        "engine_cut" => {
-            let p: EngineCutParams = parse(&params)?;
+        "engine_cut" | "engine_restore" => {
+            let p: ConfirmParams = parse(&params)?;
             if p.confirm != Some(Value::Bool(true)) {
                 return Err(ApiError::unprocessable(
                     "confirmation_required",
-                    "engine_cut requires {\"confirm\": true}",
+                    format!("{kind} requires {{\"confirm\": true}}"),
                 ));
             }
-            let text = gt06::Command::FuelCut {
-                password: password.clone(),
-            }
-            .to_text()
-            .map_err(|e| invalid_params("command_password", e.to_string()))?;
+            let password = password.clone();
+            let command = if kind == "engine_cut" {
+                gt06::Command::FuelCut { password }
+            } else {
+                gt06::Command::FuelRestore { password }
+            };
+            let text = command
+                .to_text()
+                .map_err(|e| invalid_params("command_password", e.to_string()))?;
             Ok(single(kind, json!({"confirm": true}), text))
         }
-        "engine_restore" => plain(gt06::Command::FuelRestore {
-            password: password.clone(),
-        }),
         "position_query" => plain(gt06::Command::PositionQuery {
             password: password.clone(),
         }),
@@ -325,11 +359,6 @@ pub fn plan_command(
             };
             Ok(single(kind, stored, text_of(command)?))
         }
-        "set_jammer" => {
-            let p: EnabledParams = parse(&params)?;
-            let text = text_of(gt06::Command::Jammer { on: p.enabled })?;
-            Ok(single(kind, json!({"enabled": p.enabled}), text))
-        }
         "set_v3" | "set_ext_voltage_report" | "set_iccid_report" => {
             let p: EnabledParams = parse(&params)?;
             let key = match kind {
@@ -366,6 +395,13 @@ pub fn plan_command(
         }
         "raw" => {
             let p: RawParams = parse(&params)?;
+            if is_vehicle_control_text(&p.text) {
+                return Err(ApiError::validation(
+                    "text",
+                    "vehicle-control texts (RELAY, DYD, HFYD, JAMMER) are not accepted as raw \
+                     commands: use engine_cut or engine_restore (the engine buttons)",
+                ));
+            }
             let text = text_of(gt06::Command::Raw(p.text.clone()))?;
             Ok(single(kind, json!({"text": p.text}), text))
         }
@@ -383,8 +419,9 @@ pub fn plan_command(
 /// The commands that apply a whole profile, in this order: `set_timer`,
 /// `set_alarm` for vibration, power_cut, acc_on, acc_off and sos,
 /// `set_center_numbers` (an empty list deletes them), `set_v3`,
-/// `set_ext_voltage_report`, `set_iccid_report`, `set_jammer`,
-/// `set_timezone`. `overspeed_kmh` is a server-side rule (no command).
+/// `set_ext_voltage_report`, `set_iccid_report`, `set_jammer` (always
+/// `JAMMER,OFF#`: anti-jamming cuts fuel by itself, so the platform keeps it
+/// off), `set_timezone`. `overspeed_kmh` is a server-side rule (no command).
 pub fn profile_commands(
     profile: &ConfigProfile,
     settings: &Settings,
@@ -416,12 +453,21 @@ pub fn profile_commands(
             json!({"enabled": profile.ext_voltage_report}),
         ),
         ("set_iccid_report", json!({"enabled": profile.iccid_report})),
-        ("set_jammer", json!({"enabled": profile.jammer})),
+        (JAMMER_OFF_KIND, json!({"enabled": false})),
         ("set_timezone", json!({"value": profile.timezone})),
     ];
     let mut planned = Vec::with_capacity(specs.len());
     for (kind, params) in specs {
-        planned.extend(plan_command(kind, params, settings, profile)?);
+        if kind == JAMMER_OFF_KIND {
+            // Not an operator command type: built here, never through plan_command.
+            planned.extend(single(
+                kind,
+                params,
+                text_of(gt06::Command::Jammer { on: false })?,
+            ));
+        } else {
+            planned.extend(plan_command(kind, params, settings, profile)?);
+        }
     }
     Ok(planned)
 }
@@ -457,7 +503,9 @@ pub fn validate_profile(profile: &ConfigProfile) -> ApiResult<()> {
 
 /// Stores planned commands as `pending` for a device and, for each one,
 /// publishes a `command` live message, calls the [`crate::CommandBus`] and
-/// audits it (`extra` is merged into the audit details).
+/// audits it (`extra` is merged into the audit details). Engine commands
+/// ([`ENGINE_COMMAND_KINDS`]) expire after the command timeout
+/// (`FLEET_COMMAND_TIMEOUT_SECS`), the others after the command expiry.
 pub async fn queue_commands(
     state: &AppState,
     device_id: i64,
@@ -468,6 +516,11 @@ pub async fn queue_commands(
     let now = Utc::now();
     let mut created = Vec::with_capacity(planned.len());
     for p in planned {
+        let lifetime = if ENGINE_COMMAND_KINDS.contains(&p.kind.as_str()) {
+            state.config.command_timeout
+        } else {
+            state.config.command_expiry
+        };
         let command = state
             .store
             .create_command(&NewCommand {
@@ -477,7 +530,7 @@ pub async fn queue_commands(
                 text: p.text,
                 requested_by: requested_by.to_owned(),
                 requested_at: now,
-                expires_at: now + state.config.command_expiry,
+                expires_at: now + lifetime,
             })
             .await?;
         // Publish before the hand-off, so the `pending` message cannot arrive after the
@@ -561,6 +614,16 @@ pub(crate) async fn create(
         .ok_or_else(|| ApiError::not_found("device"))?;
     let settings = state.store.settings().await?;
     let planned = plan_command(&body.kind, body.params, &settings, &device.profile)?;
+    if ENGINE_COMMAND_KINDS.contains(&body.kind.as_str()) && !state.gateway.is_online(&device.imei)
+    {
+        return Err(ApiError::conflict(
+            "device_offline",
+            format!(
+                "{} is only accepted while the device is online; it is never queued",
+                body.kind
+            ),
+        ));
+    }
 
     let mut extra = None;
     if body.kind == "engine_cut"
@@ -691,7 +754,7 @@ mod tests {
         let profile = ConfigProfile::default();
         for kind in COMMAND_TYPES {
             let params = match *kind {
-                "engine_cut" => json!({"confirm": true}),
+                "engine_cut" | "engine_restore" => json!({"confirm": true}),
                 "set_timer" => json!({"acc_on_secs": 10, "acc_off_secs": 300}),
                 "set_alarm" => json!({"alarm": "sos", "enabled": false}),
                 "set_center_numbers" => json!({"numbers": []}),
@@ -704,6 +767,51 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{kind}: {e}"));
             assert!(!planned.is_empty());
         }
+    }
+
+    #[test]
+    fn vehicle_control_texts_are_recognised_by_their_command_word() {
+        for text in [
+            "RELAY,1#",
+            "relay",
+            " Relay,0# ",
+            "DYD,000000#",
+            "dyd",
+            "HFYD#",
+            "hfyd,1",
+            "JAMMER,ON#",
+            "jammer",
+            "\tJAMMER,OFF#\n",
+            "RELAY 1",
+        ] {
+            assert!(is_vehicle_control_text(text), "{text:?}");
+        }
+        for text in [
+            "PARAM#",
+            "STATUS#",
+            "RELAYS#",
+            "SZCS#GT06SEL=1",
+            "CXCS#GT06SEL",
+            "",
+            "#RELAY",
+            "GMT,W,4,0#",
+            "DWXX,000000#",
+        ] {
+            assert!(!is_vehicle_control_text(text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn set_jammer_is_not_an_operator_command() {
+        let err = plan_command(
+            "set_jammer",
+            json!({"enabled": false}),
+            &settings(),
+            &ConfigProfile::default(),
+        )
+        .unwrap_err();
+        assert_eq!(err.details, Some(json!({"field": "type"})));
+        assert!(!COMMAND_TYPES.contains(&"set_jammer"));
     }
 
     #[test]

@@ -47,5 +47,13 @@ describe('ProfileEditor', () => {
     expect(init.method).toBe('PATCH');
     const body = JSON.parse(String(init.body)) as { profile: Record<string, unknown> };
     expect(body.profile).toMatchObject({ timer_acc_on_secs: 60, timer_acc_off_secs: 300, overspeed_kmh: null });
+    expect(body.profile).not.toHaveProperty('jammer');
+  });
+
+  it('offers no anti-jamming setting', () => {
+    renderWithProviders(<ProfileEditor device={makeDevice()} />);
+    expect(screen.queryByLabelText(/inhibidor|jammer/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/inhibidor|jammer/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/CORTA EL COMBUSTIBLE/)).not.toBeInTheDocument();
   });
 });

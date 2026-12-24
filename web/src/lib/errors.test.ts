@@ -19,6 +19,7 @@ describe('errorMessage', () => {
       [409, 'device_has_history', es.errors.device_has_history],
       [409, 'cannot_delete_self', es.errors.cannot_delete_self],
       [409, 'last_operator', es.errors.last_operator],
+      [409, 'device_offline', es.errors.device_offline],
       [422, 'invalid_imei', es.devices.errors.imei],
       [422, 'confirmation_required', es.errors.confirmation_required],
       [422, 'range_too_long', es.time.rangeTooLong],
@@ -38,6 +39,7 @@ describe('errorMessage', () => {
     );
     expect(errorMessage(err(422, 'validation_failed', { field: 'email' }))).toBe(es.errors.validation_failed(es.users.email));
     expect(errorMessage(err(422, 'validation_failed'))).toBe(es.errors.validation_failed());
+    expect(errorMessage(err(422, 'validation_failed', { field: 'text' }))).toBe(es.commands.rawVehicleControl);
   });
 
   it('names the navigation thresholds of validation_failed in Spanish', () => {

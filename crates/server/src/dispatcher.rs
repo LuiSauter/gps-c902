@@ -15,6 +15,13 @@
 //!
 //! A device that is offline keeps its commands `pending` until it logs in again or they
 //! expire (`FLEET_COMMAND_EXPIRY_HOURS`, see [`crate::jobs`]).
+//!
+//! Engine commands ([`store::ENGINE_COMMAND_KINDS`]) never wait for a later session
+//! (odd/tasks/manual-vehicle-control.md, L3.3): the API accepts them only for an online
+//! device and gives them `FLEET_COMMAND_TIMEOUT_SECS` to be written. One still `pending`
+//! when the device goes offline, logged in again after the request, or when the server
+//! (re)starts ends `expired` ([`Dispatcher::expire_engine_commands`],
+//! [`expire_undelivered_engine_commands`]) and is never sent.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -25,7 +32,7 @@ use chrono::{DateTime, Utc};
 use gateway::{CancellationToken, CommandOutcome, GatewayHandle, SendError};
 use gt06::Imei;
 use serde_json::json;
-use store::{Command, CommandStatus, EventType, NewEvent, Store};
+use store::{Command, CommandStatus, ENGINE_COMMAND_KINDS, EventType, NewEvent, Store};
 use tokio::sync::Notify;
 use tokio_util::task::TaskTracker;
 
@@ -42,6 +49,20 @@ pub const PROFILE_KINDS: &[&str] = &[
     "set_jammer",
     "set_timezone",
 ];
+
+/// `error` of an engine command expired because its device went offline first.
+pub const ENGINE_OFFLINE_ERROR: &str = "device went offline before the command was written";
+
+/// `error` of an engine command expired because its device logged in again first.
+pub const ENGINE_RECONNECTED_ERROR: &str =
+    "device reconnected before the command was written; engine commands are never sent late";
+
+/// `error` of an engine command expired because the server (re)started first.
+pub const ENGINE_RESTART_ERROR: &str = "server restarted before the command was written";
+
+fn is_engine(command: &Command) -> bool {
+    ENGINE_COMMAND_KINDS.contains(&command.kind.as_str())
+}
 
 /// `true` when a device reply reports success. Replies that contain `error`, `fail`,
 /// `invalid` or `wrong` (any case) are failures; the firmware's "Already in the state…"
@@ -151,6 +172,26 @@ impl Dispatcher {
         self.live.publish(LiveMessage::Command(command));
     }
 
+    /// Expires the device's `pending` engine commands requested at or before
+    /// `requested_until` (they must never reach a later session) and publishes them.
+    pub async fn expire_engine_commands(
+        &self,
+        device_id: i64,
+        requested_until: DateTime<Utc>,
+        error: &str,
+    ) -> store::Result<()> {
+        let expired = self
+            .store
+            .expire_engine_commands(Some(device_id), requested_until, error)
+            .await?;
+        for command in expired {
+            tracing::warn!(command_id = command.id, device_id, kind = %command.kind, error,
+                "engine command expired without being sent");
+            self.publish(command);
+        }
+        Ok(())
+    }
+
     async fn mark_sent(&self, id: i64, server_flag: u32, at: DateTime<Utc>) {
         match self.store.mark_command_sent(id, server_flag, at).await {
             Ok(Some(command)) => {
@@ -197,6 +238,8 @@ impl Dispatcher {
                 return Ok(true);
             };
             if !self.gateway.is_online(&imei) {
+                self.expire_engine_commands(device_id, Utc::now(), ENGINE_OFFLINE_ERROR)
+                    .await?;
                 return Ok(true);
             }
             let Some(command) = self
@@ -206,9 +249,30 @@ impl Dispatcher {
             else {
                 return Ok(true);
             };
+            if is_engine(&command)
+                && device
+                    .last_login_at
+                    .is_some_and(|login| login > command.requested_at)
+            {
+                // Requested during an earlier session.
+                self.expire_engine_commands(
+                    device_id,
+                    command.requested_at,
+                    ENGINE_RECONNECTED_ERROR,
+                )
+                .await?;
+                continue;
+            }
+            let engine = is_engine(&command).then_some(command.requested_at);
             match self.deliver(&imei, command).await? {
                 Delivery::Done => {}
-                Delivery::Offline => return Ok(true),
+                Delivery::Offline => {
+                    if let Some(requested_at) = engine {
+                        self.expire_engine_commands(device_id, requested_at, ENGINE_OFFLINE_ERROR)
+                            .await?;
+                    }
+                    return Ok(true);
+                }
             }
         }
     }
@@ -370,6 +434,15 @@ impl api::CommandBus for Bus {
     async fn command_created(&self, command: &Command) {
         self.0.kick(command.device_id);
     }
+}
+
+/// Expires every `pending` engine command at start: it was requested from a previous
+/// process and must never be sent late. Returns how many.
+pub async fn expire_undelivered_engine_commands(store: &Store) -> store::Result<usize> {
+    let expired = store
+        .expire_engine_commands(None, Utc::now(), ENGINE_RESTART_ERROR)
+        .await?;
+    Ok(expired.len())
 }
 
 /// Fails commands left `sent` by a previous process (call once at start).

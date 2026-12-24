@@ -53,9 +53,9 @@ pub use auth::{
 };
 pub use bus::{CommandBus, GatewayStatus, NoGateway, NoopCommandBus};
 pub use commands::{
-    COMMAND_TYPES, POWER_ALARM_DETECT_SECS, POWER_ALARM_MIN_CHARGE_SECS, PlannedCommand,
-    mask_command_text, plan_command, profile_commands, queue_commands, queue_profile,
-    validate_profile,
+    COMMAND_TYPES, JAMMER_OFF_KIND, POWER_ALARM_DETECT_SECS, POWER_ALARM_MIN_CHARGE_SECS,
+    PlannedCommand, VEHICLE_CONTROL_WORDS, is_vehicle_control_text, mask_command_text,
+    plan_command, profile_commands, queue_commands, queue_profile, validate_profile,
 };
 pub use devices::present as present_device;
 pub use error::{ApiError, ApiResult};
@@ -76,6 +76,9 @@ pub struct ApiConfig {
     pub login_rate_limit: LoginRateLimit,
     /// Pending commands expire after this (`FLEET_COMMAND_EXPIRY_HOURS`, 24 h).
     pub command_expiry: Duration,
+    /// Engine commands expire after this when not yet written to the device
+    /// (`FLEET_COMMAND_TIMEOUT_SECS`, 60 s).
+    pub command_timeout: Duration,
     /// Take the client IP of the login rate limit from the last
     /// `X-Forwarded-For` entry (Caddy in front; default `true`).
     pub trust_forwarded_for: bool,
@@ -90,6 +93,7 @@ impl ApiConfig {
             web_dir: web_dir.into(),
             login_rate_limit: LoginRateLimit::default(),
             command_expiry: Duration::from_secs(24 * 3600),
+            command_timeout: Duration::from_secs(60),
             trust_forwarded_for: true,
         }
     }

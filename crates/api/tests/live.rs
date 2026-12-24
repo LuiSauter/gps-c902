@@ -112,11 +112,16 @@ async fn websocket_requires_a_session_and_forwards_live_messages() {
     assert_eq!(msg["data"], serde_json::to_value(&event).unwrap());
 
     // A command created through the API reaches the viewer with the password masked.
+    app.gateway
+        .online
+        .lock()
+        .unwrap()
+        .insert("860000000000001".to_owned());
     let res = app
         .post(
             &format!("/api/devices/{dev}/commands"),
             &op,
-            json!({"type": "engine_restore"}),
+            json!({"type": "engine_restore", "params": {"confirm": true}}),
         )
         .await;
     assert_eq!(res.status, StatusCode::ACCEPTED);

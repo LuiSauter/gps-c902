@@ -3,7 +3,10 @@
 
 use chrono::{DateTime, Utc};
 
-use crate::{Command, CommandOutcome, CommandStatus, NewCommand, Result, Store, StoreError};
+use crate::{
+    Command, CommandOutcome, CommandStatus, ENGINE_COMMAND_KINDS, NewCommand, Result, Store,
+    StoreError,
+};
 
 const COMMAND_COLUMNS: &str =
     "id, device_id, type, params, text, status, server_flag, requested_by, requested_at,
@@ -179,6 +182,34 @@ impl Store {
              WHERE status = 'pending' AND expires_at <= $1 RETURNING {COMMAND_COLUMNS}"
         ))
         .bind(now)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(commands)
+    }
+
+    /// Expires the `pending` engine commands ([`ENGINE_COMMAND_KINDS`]) requested at or
+    /// before `requested_until`, of one device or of every device (`None`), with `error`
+    /// as the reason, and returns them. They must never reach the device later.
+    pub async fn expire_engine_commands(
+        &self,
+        device_id: Option<i64>,
+        requested_until: DateTime<Utc>,
+        error: &str,
+    ) -> Result<Vec<Command>> {
+        let kinds: Vec<String> = ENGINE_COMMAND_KINDS
+            .iter()
+            .map(|k| (*k).to_owned())
+            .collect();
+        let commands = sqlx::query_as::<_, Command>(&format!(
+            "UPDATE commands SET status = 'expired', error = $4
+             WHERE status = 'pending' AND type = ANY($1)
+               AND ($2::bigint IS NULL OR device_id = $2) AND requested_at <= $3
+             RETURNING {COMMAND_COLUMNS}"
+        ))
+        .bind(&kinds)
+        .bind(device_id)
+        .bind(requested_until)
+        .bind(error)
         .fetch_all(&self.pool)
         .await?;
         Ok(commands)

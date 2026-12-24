@@ -1,4 +1,4 @@
-// Config profile defaults and validation (docs/api.md ConfigProfile; T5, F08, F14-F19, F25, F26, F43, F44).
+// Config profile defaults and validation (docs/api.md ConfigProfile; T5, F08, F14-F19, F26, F43, F44; anti-jamming F25 is always off).
 import type { ConfigProfile } from '../api/types';
 import { es } from '../i18n/es';
 
@@ -16,7 +16,6 @@ export const defaultProfile: ConfigProfile = {
   v3_protocol: true,
   ext_voltage_report: true,
   iccid_report: true,
-  jammer: false,
   timezone: 'W,4,0',
   overspeed_kmh: 80,
 };

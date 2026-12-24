@@ -347,7 +347,7 @@ Every device feature maps to at least one task.
 |------|------------|
 | Firmware differs from the document | T1 first; raw capture; real fixtures |
 | Engine cut while driving | Speed limit, double confirmation, operator role, audit |
-| Jammer false positive cuts fuel | `JAMMER` off by default; enable per vehicle |
+| Jammer false positive cuts fuel | Anti-jamming is never enabled: every profile sends `JAMMER,OFF#` and no setting can turn it on |
 | Office power or internet outage | UPS, external uptime alert, device-side buffering |
 | Office server disk failure | Off-site daily backups with tested restore |
 | Device spoofing (no protocol authentication) | Allowlist, plausibility filters, quarantine |

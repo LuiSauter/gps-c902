@@ -1,4 +1,4 @@
-// Config profile editor (F08, F14-F19, F25, F26, F32, F43, F44). Saved with PATCH /api/devices/{id};
+// Config profile editor (F08, F14-F19, F26, F32, F43, F44; no anti-jamming F25: the platform keeps it off). Saved with PATCH /api/devices/{id};
 // the server applies it to the device automatically (T5) and reports profile_applied_at.
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -243,22 +243,7 @@ export function ProfileEditor({ device }: { device: Device }) {
                 />
               )}
             </Field>
-            <Field label={es.profile.jammer} inline>
-              {(id) => (
-                <input
-                  id={id}
-                  type="checkbox"
-                  checked={draft.profile.jammer}
-                  disabled={ro}
-                  onChange={(ev) => {
-                    if (ev.target.checked && !window.confirm(es.profile.jammerWarning)) return;
-                    setProfile({ jammer: ev.target.checked });
-                  }}
-                />
-              )}
-            </Field>
           </div>
-          <p className={draft.profile.jammer ? 'warning-box' : 'field-hint'}>{es.profile.jammerWarning}</p>
         </fieldset>
 
         <fieldset disabled={ro}>

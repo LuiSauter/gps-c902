@@ -43,6 +43,7 @@ The contract between `crates/server` (task T9) and the web app in `web/` (task T
   "lat": -16.5, "lon": -68.15, "speed_kmh": 42, "course": 270,
   "satellites": 9, "valid_fix": true, "source": "gps",          // "gps" | "lbs"
   "acc": true, "mileage_km": 1234.5, "reupload": false,          // acc, mileage_km nullable
+  "upload_mode": 0,   // report reason, nullable: 0 interval, 1 distance, 2 heading change, 3 ACC change, 4 static last point, 5 network recovery
   "address": "Av. 16 de Julio, La Paz"                           // nullable
 }
 

@@ -475,7 +475,6 @@ pub struct Position {
     pub acc: Option<bool>,
     pub mileage_km: Option<f64>,
     pub reupload: bool,
-    #[serde(skip_serializing)]
     pub upload_mode: Option<i16>,
     #[serde(skip_serializing)]
     pub mcc: Option<i32>,

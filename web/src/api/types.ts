@@ -26,6 +26,8 @@ export interface Position {
   acc: boolean | null;
   mileage_km: number | null;
   reupload: boolean;
+  /** Report reason (GT06 upload mode 0-5); null when the device does not send it. */
+  upload_mode: number | null;
   address: string | null;
 }
 

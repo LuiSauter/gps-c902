@@ -10,6 +10,7 @@ import type { Position } from '../api/types';
 import { DeviceSelect, RangeFields, presetRange, rangeInputsFromIso, toIsoRange, type RangeInputs } from '../components/RangeFields';
 import { ErrorBox, Loading } from '../components/ui';
 import { es } from '../i18n/es';
+import { reportReason } from '../lib/vehicle';
 import { formatDuration, formatLaPaz, rangeErrorMessage, validateRange } from '../lib/time';
 import { boundsOf, setGeoJson, useMap } from '../map/useMap';
 
@@ -217,6 +218,7 @@ export function HistoryPage() {
                 {current.acc != null && <> · {current.acc ? es.vehicle.accOn : es.vehicle.accOff}</>}
                 {current.source === 'lbs' && <> · <span className="badge badge-warn">{es.vehicle.sourceLbs}</span></>}
                 {current.reupload && <> · <span className="badge badge-reupload">{es.vehicle.reupload}</span></>}
+                {reportReason(current.upload_mode) && <> · {reportReason(current.upload_mode)}</>}
                 <div className="muted">{current.address ?? es.vehicle.noAddress}</div>
               </div>
             )}

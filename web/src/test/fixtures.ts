@@ -16,6 +16,7 @@ export function makePosition(over: Partial<Position> = {}): Position {
     acc: true,
     mileage_km: 1000,
     reupload: false,
+    upload_mode: 0,
     address: 'Av. 16 de Julio, La Paz',
     ...over,
   };

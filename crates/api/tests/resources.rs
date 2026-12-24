@@ -242,6 +242,9 @@ async fn positions_are_ordered_by_device_time_in_a_half_open_capped_range() {
     for (secs, serial) in [(300, 3), (100, 1), (200, 2), (400, 4), (0, 9)] {
         let mut p = position(dev, t(secs), serial, 10);
         p.reupload = secs < 300;
+        if secs == 100 {
+            p.upload_mode = Some(2);
+        }
         app.store().insert_position(&p).await.unwrap();
     }
     let url = |from, to| format!("/api/devices/{dev}/positions?from={}&to={}", q(from), q(to));
@@ -265,6 +268,11 @@ async fn positions_are_ordered_by_device_time_in_a_half_open_capped_range() {
         "from inclusive, to exclusive, by device time"
     );
     assert_eq!(res.json()[0]["reupload"], true);
+    assert_eq!(res.json()[0]["upload_mode"], 2, "report reason is exposed");
+    assert!(
+        res.json()[1]["upload_mode"].is_null(),
+        "unknown reason is null"
+    );
 
     app.get(
         &url(

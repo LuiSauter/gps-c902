@@ -18,6 +18,7 @@ import { ErrorBox, Loading } from '../components/ui';
 import { es } from '../i18n/es';
 import { formatLaPaz } from '../lib/time';
 import { useNow } from '../lib/useNow';
+import { reportReason } from '../lib/vehicle';
 import { createVehicleMarkerEl, updateVehicleMarkerEl } from '../map/markers';
 import { useMap } from '../map/useMap';
 
@@ -114,6 +115,7 @@ function LastPosition({ device }: { device: Device }) {
             {formatLaPaz(p.device_time)} · {p.lat.toFixed(6)}, {p.lon.toFixed(6)}
             {p.source === 'lbs' && <> · {es.vehicle.sourceLbs}</>}
             {p.reupload && <> · {es.vehicle.reupload}</>}
+            {reportReason(p.upload_mode) && <> · {reportReason(p.upload_mode)}</>}
           </p>
         </>
       ) : (

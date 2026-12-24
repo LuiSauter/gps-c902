@@ -1,4 +1,5 @@
 import type { Device } from '../api/types';
+import { es } from '../i18n/es';
 
 export type VehicleState = 'offline' | 'cut' | 'moving' | 'idle' | 'parked';
 
@@ -24,6 +25,12 @@ export function isCutConfirmationValid(input: string, plate: string): boolean {
   const v = input.trim().toUpperCase();
   if (!v) return false;
   return v === 'CORTAR' || (plate.trim() !== '' && v === plate.trim().toUpperCase());
+}
+
+/** Spanish reason of a report (GT06 upload mode), or null when unknown. */
+export function reportReason(mode: number | null | undefined): string | null {
+  if (mode == null) return null;
+  return es.vehicle.reportReasons[mode] ?? null;
 }
 
 export function deviceLabel(d: Pick<Device, 'name' | 'plate'> | undefined, fallbackId?: number): string {

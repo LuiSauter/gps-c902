@@ -103,6 +103,8 @@ The GPS connects over the mobile network, so it must reach your Mac from the int
 
 5. Within a minute the device appears online on the map. The backend sends the rest of the configuration automatically.
 
+For near real-time tracking, open the vehicle and set **Perfil de configuración → Intervalos de reporte** to 5 s with the engine on (the C902 minimum; the engine-off interval accepts 5-1800 s). Shorter intervals use more mobile data on the SIM. Besides the timer, the device also reports on heading changes and when the engine turns on or off; the vehicle and trip views show the reason of each report.
+
 To see the raw bytes the device sends, stop the backend and run the capture mode instead (no database needed):
 
 ```bash

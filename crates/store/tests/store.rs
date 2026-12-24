@@ -31,6 +31,7 @@ const POSITION_KEYS: &[&str] = &[
     "acc",
     "mileage_km",
     "reupload",
+    "upload_mode",
     "address",
 ];
 const STATUS_KEYS: &[&str] = &[

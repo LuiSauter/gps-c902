@@ -14,6 +14,7 @@ use tokio::time::{
     Instant, MissedTickBehavior, interval, interval_at, sleep, sleep_until, timeout,
 };
 
+use crate::fleet::{self, VehicleSim};
 use crate::{Scenario, SimConfig, SimError};
 
 const ALREADY_CUT: &str = "Already in the state of fuel supply cut off,the command is not running!";
@@ -112,6 +113,17 @@ pub(crate) struct Device {
     params: HashMap<String, String>,
     last_gps: Option<GpsInfo>,
     last_lbs: Lbs,
+    /// [`Scenario::Fleet`]: the motion model that replaces [`Device::advance`].
+    fleet: Option<VehicleSim>,
+}
+
+/// Current unix time, seconds.
+pub(crate) fn now_unix() -> i64 {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default();
+    i64::try_from(secs).unwrap_or_default()
 }
 
 fn now_utc() -> DateTime {
@@ -168,7 +180,36 @@ impl Device {
             buffer: Vec::new(),
             params: HashMap::new(),
             last_gps: None,
+            fleet: None,
         }
+    }
+
+    /// Drives this device with a fleet-scenario motion model.
+    pub(crate) fn with_fleet(mut self, sim: VehicleSim) -> Self {
+        self.acc = sim.acc();
+        self.fleet = Some(sim);
+        self
+    }
+
+    /// Fleet scenario: one tick of the motion model (one report interval of simulated time).
+    fn fleet_tick(&mut self) -> Vec<Packet> {
+        let fuel_cut = self.fuel_cut;
+        let secs = fleet::report_secs(self.cfg.interval);
+        let Some(sim) = self.fleet.as_mut() else {
+            return Vec::new();
+        };
+        let packets = sim.advance(secs, fuel_cut);
+        self.acc = sim.acc();
+        if let Some(Packet::LocationV3 { gps, lbs, .. }) = packets.last() {
+            self.last_gps = Some(*gps);
+            self.last_lbs = *lbs;
+        }
+        self.ticks += 1;
+        packets
+    }
+
+    fn fleet_in_coverage(&self) -> bool {
+        self.fleet.as_ref().is_none_or(VehicleSim::in_coverage)
     }
 
     fn next_serial(&mut self) -> u16 {
@@ -196,6 +237,14 @@ impl Device {
     pub(crate) async fn run(mut self) {
         let mut backoff = self.cfg.backoff_initial;
         loop {
+            if !self.fleet_in_coverage() {
+                tracing::info!(imei = %self.imei, "out of coverage, buffering");
+                while !self.fleet_in_coverage() {
+                    sleep(self.cfg.interval).await;
+                    let packets = self.fleet_tick();
+                    self.buffer.extend(packets);
+                }
+            }
             if self.gap_remaining > 0 {
                 tracing::info!(imei = %self.imei, ticks = self.gap_remaining, "out of coverage, buffering");
                 while self.gap_remaining > 0 {
@@ -269,6 +318,20 @@ impl Device {
                 }
             };
             match event {
+                Event::Position if self.fleet.is_some() => {
+                    let mut lost = false;
+                    for p in self.fleet_tick() {
+                        lost |= matches!(p, Packet::LocationV3 { reupload: true, .. });
+                        if lost {
+                            self.buffer.push(p);
+                        } else {
+                            self.send(&mut conn, &p).await?;
+                        }
+                    }
+                    if lost || !self.fleet_in_coverage() {
+                        return Ok(SessionEnd::CoverageLost);
+                    }
+                }
                 Event::Position => {
                     if cfg.scenario == Scenario::Offline
                         && self.online_sent >= cfg.tuning.online_ticks

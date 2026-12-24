@@ -5,10 +5,12 @@
 //! (default: a loop in La Paz, Bolivia), heartbeats with ACK supervision, toggles ACC,
 //! answers `0x80` commands with `0x15` replies and reflects the fuel cut in heartbeat bit 7.
 //! Scenarios add scripted alarms ([`Scenario::Alarms`]) or coverage gaps with buffered
-//! re-upload ([`Scenario::Offline`]).
+//! re-upload ([`Scenario::Offline`]). [`Scenario::Fleet`] runs the 10 vehicles of
+//! [`fleet::VEHICLES`] in Santa Cruz de la Sierra (local tooling only).
 #![warn(missing_docs)]
 
 mod device;
+pub mod fleet;
 mod route;
 
 use std::time::Duration;
@@ -49,6 +51,21 @@ pub enum Scenario {
     /// Normal plus periodic coverage gaps: the device disconnects, buffers positions and
     /// re-uploads them with `reupload = true` after logging in again.
     Offline,
+    /// The 10 vehicles of [`fleet::VEHICLES`] driving in Santa Cruz de la Sierra, one
+    /// behavior each (speeding, harsh driving, idling, delivery stops, long driving, 5,000 km
+    /// odometer, coverage gaps, parked). Ignores `devices` and `imei_base`.
+    Fleet,
+}
+
+impl Scenario {
+    /// Default position interval: 5 s (the C902 minimum) for [`Scenario::Fleet`], 10 s
+    /// otherwise.
+    pub fn default_interval(self) -> Duration {
+        match self {
+            Scenario::Fleet => Duration::from_secs(5),
+            Scenario::Normal | Scenario::Alarms | Scenario::Offline => Duration::from_secs(10),
+        }
+    }
 }
 
 /// Scenario timing, in position ticks.
@@ -171,6 +188,23 @@ impl SimConfig {
 pub fn spawn(cfg: SimConfig) -> Result<Vec<JoinHandle<()>>, SimError> {
     cfg.validate()?;
     let cfg = std::sync::Arc::new(cfg);
+    if cfg.scenario == Scenario::Fleet {
+        let report_secs = fleet::report_secs(cfg.interval);
+        // The first tick (immediately) reports the interval that ends now, never the future.
+        let start = device::now_unix() - i64::from(report_secs);
+        return fleet::VEHICLES
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let imei = Imei::new(v.imei).map_err(|e| SimError::Config(e.to_string()))?;
+                let seed = v.imei.parse::<u64>().unwrap_or(1);
+                let sim = fleet::VehicleSim::new(i, seed, report_secs, start)?;
+                let index = u32::try_from(i).unwrap_or(u32::MAX);
+                let dev = device::Device::new(cfg.clone(), index, imei).with_fleet(sim);
+                Ok(tokio::spawn(dev.run()))
+            })
+            .collect();
+    }
     (0..cfg.devices)
         .map(|i| {
             let dev = device::Device::new(cfg.clone(), i, cfg.imei(i)?);

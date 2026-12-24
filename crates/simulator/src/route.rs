@@ -91,6 +91,23 @@ impl Route {
         self.cumulative.last().copied().unwrap_or(0.0)
     }
 
+    /// Distance from `distance_m` to the end of its segment and the turn there, in degrees
+    /// (0..=180) between this segment's heading and the next one's.
+    pub(crate) fn next_turn(&self, distance_m: f64) -> (f64, u16) {
+        let here = self.position_at(distance_m);
+        let d = distance_m.rem_euclid(self.length_m());
+        let end = self.cumulative.get(here.segment + 1).copied().unwrap_or(d);
+        let next_start = self
+            .cumulative
+            .get(here.segment + 1)
+            .copied()
+            .unwrap_or(0.0);
+        let next = self.position_at(next_start + 0.01);
+        let diff = (i32::from(next.course) - i32::from(here.course)).rem_euclid(360);
+        let turn = u16::try_from(diff.min(360 - diff)).unwrap_or(0);
+        ((end - d).max(0.0), turn)
+    }
+
     /// Position after travelling `distance_m` from the first waypoint (wraps around).
     pub fn position_at(&self, distance_m: f64) -> RoutePoint {
         let d = distance_m.rem_euclid(self.length_m());

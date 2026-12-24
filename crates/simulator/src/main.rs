@@ -15,15 +15,15 @@ struct Args {
     /// Server TCP port.
     #[arg(long, default_value_t = 5023)]
     port: u16,
-    /// Number of simulated devices.
+    /// Number of simulated devices (ignored by fleet, which runs its 10 vehicles).
     #[arg(long, default_value_t = 1)]
     devices: u32,
-    /// IMEI of the first device; the others count up from it.
+    /// IMEI of the first device; the others count up from it (ignored by fleet).
     #[arg(long, default_value_t = 860_000_000_000_000)]
     imei_base: u64,
-    /// Seconds between positions.
-    #[arg(long, default_value_t = 10)]
-    interval_secs: u64,
+    /// Seconds between positions [default: 10, 5 for fleet].
+    #[arg(long)]
+    interval_secs: Option<u64>,
     /// Seconds between heartbeats.
     #[arg(long, default_value_t = 180)]
     heartbeat_secs: u64,
@@ -46,7 +46,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         port: args.port,
         devices: args.devices,
         imei_base: args.imei_base,
-        interval: Duration::from_secs(args.interval_secs),
+        interval: args
+            .interval_secs
+            .map_or_else(|| args.scenario.default_interval(), Duration::from_secs),
         heartbeat: Duration::from_secs(args.heartbeat_secs),
         scenario: args.scenario,
         ..SimConfig::default()

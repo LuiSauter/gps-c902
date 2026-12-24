@@ -119,6 +119,29 @@ cargo run -p simulator --bin c902-sim -- --devices 5 --imei-base 860000000000000
 
 Use `--scenario alarms` for SOS and power-cut alarms, or `--scenario offline` for buffered positions. Stop it with Ctrl+C.
 
+## Optional: simulate 10 vehicles locally
+
+The `fleet` scenario drives 10 simulated vehicles around Santa Cruz de la Sierra, each with its own behavior: two normal drivers, speeding above 80 km/h, harsh acceleration and braking, idling with the engine on, a delivery van with long stops, a long continuous drive, an odometer crossing 5,000 km, a vehicle that loses coverage and re-uploads its positions, and one parked. They report every 5 seconds.
+
+Use it **only against your local server** (localhost). Never point it, or the registration below, at the production server: the simulated vehicles are test data.
+
+1. Start the backend (step 4) and the frontend (step 6), and log in once at http://localhost:5173.
+2. In a third terminal, from the repository root, register the 10 simulated IMEIs listed in `crates/simulator/fleet.csv` with your `ADMIN_EMAIL` (it asks for the password):
+
+   ```bash
+   SERVER_URL=http://localhost:8080 deploy/register-devices.sh crates/simulator/fleet.csv you@example.com
+   ```
+
+   Running it again is safe: vehicles that already exist are skipped.
+
+3. Start the simulated fleet (it connects to `127.0.0.1:5023`, the local backend):
+
+   ```bash
+   cargo run -p simulator --bin c902-sim -- --scenario fleet
+   ```
+
+4. Watch the 10 vehicles move on the map. Stop the simulator with Ctrl+C. To remove them, delete the `SIM` vehicles from **Vehículos**.
+
 ## Tests
 
 ```bash

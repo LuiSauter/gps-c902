@@ -1,5 +1,6 @@
 // Live map (F01): every vehicle with a heading arrow, side list with status badges,
-// click → detail, follow-vehicle mode. Updates arrive through the live stream.
+// click → detail, follow-vehicle mode. Updates arrive through the live stream; markers glide
+// between reports (realistic-tracking L4, see map/glide.ts).
 import { useQuery } from '@tanstack/react-query';
 import * as maplibregl from 'maplibre-gl';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -13,9 +14,15 @@ import { es } from '../i18n/es';
 import { formatLaPaz } from '../lib/time';
 import { useNow } from '../lib/useNow';
 import { vehicleState } from '../lib/vehicle';
+import { drawnAt, isGliding, track, type GlideEnv, type Track } from '../map/glide';
 import { createVehicleMarkerEl, updateVehicleMarkerEl } from '../map/markers';
 import { boundsOf, useMap } from '../map/useMap';
 import { LinkVehicleButton } from '../wizard/LinkVehicleButton';
+
+function glideEnv(): GlideEnv {
+  const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return { now: performance.now(), reducedMotion, hidden: document.visibilityState === 'hidden' };
+}
 
 export function LiveMapPage() {
   const devices = useQuery({ queryKey: keys.devices, queryFn: api.devices });
@@ -24,6 +31,8 @@ export function LiveMapPage() {
   const container = useRef<HTMLDivElement>(null);
   const map = useMap(container);
   const markers = useRef(new Map<number, maplibregl.Marker>());
+  const tracks = useRef(new Map<number, Track>());
+  const frame = useRef<number | null>(null);
   const fitted = useRef(false);
   const [follow, setFollow] = useState<number | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
@@ -40,17 +49,21 @@ export function LiveMapPage() {
   useEffect(() => {
     if (!map || !devices.data) return;
     const seen = new Set<number>();
+    const env = glideEnv();
     for (const d of devices.data) {
       const p = d.last_position;
       if (!p) continue;
       seen.add(d.id);
       let m = markers.current.get(d.id);
+      const t = track(m ? tracks.current.get(d.id) : undefined, p, env);
+      tracks.current.set(d.id, t);
+      const at = drawnAt(t, env.now);
       if (!m) {
         const el = createVehicleMarkerEl(d, () => navigate(`/vehicles/${d.id}`));
-        m = new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(map);
+        m = new maplibregl.Marker({ element: el }).setLngLat([at.lon, at.lat]).addTo(map);
         markers.current.set(d.id, m);
       } else {
-        m.setLngLat([p.lon, p.lat]);
+        m.setLngLat([at.lon, at.lat]);
         updateVehicleMarkerEl(m.getElement(), d);
       }
     }
@@ -58,8 +71,25 @@ export function LiveMapPage() {
       if (!seen.has(id)) {
         m.remove();
         markers.current.delete(id);
+        tracks.current.delete(id);
       }
     }
+    // One requestAnimationFrame loop moves every gliding marker; it stops once none is left.
+    const step = () => {
+      frame.current = null;
+      const now = performance.now();
+      let active = false;
+      for (const [id, t] of tracks.current) {
+        if (!t.glide) continue;
+        const at = drawnAt(t, now);
+        markers.current.get(id)?.setLngLat([at.lon, at.lat]);
+        if (isGliding(t, now)) active = true;
+        else tracks.current.set(id, { reported: t.reported, glide: null });
+      }
+      if (active) frame.current = requestAnimationFrame(step);
+    };
+    const gliding = [...tracks.current.values()].some((t) => isGliding(t, env.now));
+    if (gliding && frame.current === null) frame.current = requestAnimationFrame(step);
     if (!fitted.current) {
       const b = boundsOf(devices.data.flatMap((d) => (d.last_position ? [d.last_position] : [])));
       if (b) {
@@ -71,9 +101,13 @@ export function LiveMapPage() {
 
   useEffect(() => {
     const current = markers.current;
+    const currentTracks = tracks.current;
     return () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
       for (const m of current.values()) m.remove();
       current.clear();
+      currentTracks.clear();
     };
   }, [map]);
 

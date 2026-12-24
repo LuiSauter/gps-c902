@@ -21,10 +21,10 @@ Bring each C902 onto `gps.nextlogsrl.com` with the same steps, and take it off t
    | `sim_phone` | SIM number with `+591`; needed for the 2 setup SMS and for listening (F31) |
    | `operator` | `Entel`, `Tigo` or `Viva` |
 
-2. Import (asks for the operator's password; rows already registered are skipped):
+2. Import (logs in with the operator's e-mail and asks for the password; rows already registered are skipped):
 
    ```bash
-   deploy/register-devices.sh devices.csv admin
+   deploy/register-devices.sh devices.csv operator@example.com
    ```
 
    Or register one by one in the web (Devices → New). Every device gets the default configuration profile.

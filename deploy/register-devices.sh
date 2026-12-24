@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Bulk device registration (T8): one POST /api/devices per CSV row (docs/api.md).
 #
-#   deploy/register-devices.sh <devices.csv> [username]
+#   deploy/register-devices.sh <devices.csv> [email]
 #
 # CSV (UTF-8, comma separated, header required, template: docs/rollout.md):
 #   imei,name,plate,sim_phone,operator
 #   860000000000001,Camión 01,1234-ABC,+59170000001,Entel
 #
-# The operator password is read from the terminal (never pass it as an argument).
-# Settings: SERVER_URL (default https://gps.nextlogsrl.com).
+# Logs in with the e-mail of an operator or admin (default: $ADMIN_EMAIL from the environment);
+# the password is read from the terminal (never pass it as an argument).
+# Settings: SERVER_URL (default https://gps.nextlogsrl.com). For a local server:
+#   SERVER_URL=http://localhost:8080 deploy/register-devices.sh crates/simulator/fleet.csv you@example.com
 # Rows that already exist answer 409 and are reported as skipped; the script continues.
 # Exit status: 0 when every row was created or skipped, 1 when any row failed.
 
@@ -18,13 +20,14 @@ SERVER_URL=${SERVER_URL:-https://gps.nextlogsrl.com}
 SERVER_URL=${SERVER_URL%/}
 
 usage() {
-	echo "usage: ${0##*/} <devices.csv> [username]" >&2
+	echo "usage: ${0##*/} <devices.csv> [email]" >&2
 	exit 2
 }
 
 [[ $# -ge 1 && $# -le 2 ]] || usage
 csv=$1
-username=${2:-admin}
+email=${2:-${ADMIN_EMAIL:-}}
+[[ -n $email ]] || { echo "login e-mail required: pass it as the second argument or set ADMIN_EMAIL" >&2; usage; }
 [[ -r $csv ]] || { echo "cannot read $csv" >&2; exit 2; }
 command -v curl >/dev/null 2>&1 || { echo "curl not found" >&2; exit 2; }
 
@@ -45,10 +48,10 @@ jar="$work/cookies"
 body="$work/body"
 
 [[ -r /dev/tty ]] || { echo "no terminal to read the password" >&2; exit 2; }
-read -r -s -p "Password for $username at $SERVER_URL: " password </dev/tty
+read -r -s -p "Password for $email at $SERVER_URL: " password </dev/tty
 echo
 
-login_json="{\"username\":\"$(json_escape "$username")\",\"password\":\"$(json_escape "$password")\"}"
+login_json="{\"email\":\"$(json_escape "$email")\",\"password\":\"$(json_escape "$password")\"}"
 unset password
 code=$(curl -sS -o "$body" -w '%{http_code}' -c "$jar" -H 'Content-Type: application/json' \
 	--data-binary @- "$SERVER_URL/api/auth/login" <<<"$login_json")

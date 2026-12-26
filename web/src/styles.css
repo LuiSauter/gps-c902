@@ -784,6 +784,35 @@ tr.acked {
 .vmarker.playback .vmarker-arrow {
   fill: #1d4ed8;
 }
+.vmarker-wait {
+  font-size: 0.65rem;
+  background: #fef3c7;
+  color: #92400e;
+  border-radius: 4px;
+  padding: 0 0.25rem;
+  margin-top: 1px;
+  white-space: nowrap;
+}
+.wait-notice {
+  color: #92400e;
+}
+.map-legend {
+  position: absolute;
+  z-index: 4;
+  bottom: 8px;
+  left: calc(var(--panel-w) + 8px);
+  max-width: calc(100% - var(--panel-w) - 120px);
+  padding: 0.15rem 0.5rem;
+  font-size: 0.75rem;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  color: #0f172a;
+}
+.split.panel-closed .map-legend {
+  left: 8px;
+  max-width: calc(100% - 120px);
+}
 .vmarker-label {
   font-size: 0.7rem;
   background: rgba(255, 255, 255, 0.92);

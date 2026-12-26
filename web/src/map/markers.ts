@@ -29,3 +29,26 @@ export function updateVehicleMarkerEl(el: HTMLElement, d: Device): void {
   const label = el.querySelector<HTMLElement>('.vmarker-label');
   if (label) label.textContent = d.name;
 }
+
+/** Points the arrow to `deg` (the live map draws the playback heading, not the newest course). */
+export function setVehicleMarkerHeading(el: HTMLElement, deg: number): void {
+  const arrow = el.querySelector<HTMLElement>('.vmarker-arrow');
+  if (arrow) arrow.style.transform = `rotate(${deg}deg)`;
+}
+
+/** Shows or clears the short waiting-for-signal notice under the marker label. */
+export function setVehicleMarkerWaiting(el: HTMLElement, text: string | null): void {
+  let wait = el.querySelector<HTMLElement>('.vmarker-wait');
+  if (!text) {
+    wait?.remove();
+    delete el.dataset.waiting;
+    return;
+  }
+  if (!wait) {
+    wait = document.createElement('span');
+    wait.className = 'vmarker-wait';
+    el.appendChild(wait);
+  }
+  wait.textContent = text;
+  el.dataset.waiting = 'true';
+}

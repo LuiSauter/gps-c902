@@ -138,6 +138,10 @@ export const es = {
     noVehicles: 'No hay vehículos registrados.',
     notFound: 'Vehículo no encontrado.',
     back: 'Volver al mapa',
+    waitingSignal: (ago: string) => `Esperando señal · último punto ${ago}`,
+  },
+  map: {
+    playbackLegend: (secs: number) => `El mapa reproduce las posiciones reales con unos ${secs} s de atraso`,
   },
   commands: {
     title: 'Comandos',

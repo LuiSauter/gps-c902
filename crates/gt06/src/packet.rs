@@ -40,6 +40,49 @@ pub enum InfoTransfer {
 const SUBTYPE_EXTERNAL_VOLTAGE: u8 = 0x00;
 const SUBTYPE_ICCID: u8 = 0x0A;
 
+/// `0x21` encoding byte: ASCII text.
+pub const REPLY_ENCODING_ASCII: u8 = 0x01;
+/// `0x21` encoding byte: UTF-16BE text.
+pub const REPLY_ENCODING_UTF16_BE: u8 = 0x02;
+
+/// Server flag (4) + encoding (1): the minimum `0x21` content.
+const ENCODED_REPLY_HEADER: usize = 5;
+
+/// Decodes `0x21` text bytes. UTF-16BE decodes lossy (an odd trailing byte becomes
+/// U+FFFD); ASCII and unknown encodings decode as UTF-8, lossy. Never fails.
+fn decode_reply_text(encoding: u8, bytes: &[u8]) -> String {
+    if encoding == REPLY_ENCODING_UTF16_BE {
+        let chunks = bytes.chunks_exact(2);
+        let odd = !chunks.remainder().is_empty();
+        let units: Vec<u16> = chunks
+            .map(|c| {
+                u16::from_be_bytes([
+                    c.first().copied().unwrap_or_default(),
+                    c.get(1).copied().unwrap_or_default(),
+                ])
+            })
+            .collect();
+        let mut text = String::from_utf16_lossy(&units);
+        if odd {
+            text.push(char::REPLACEMENT_CHARACTER);
+        }
+        text
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+}
+
+/// Encodes `0x21` text: UTF-16BE for [`REPLY_ENCODING_UTF16_BE`], UTF-8 otherwise.
+fn encode_reply_text(out: &mut Vec<u8>, encoding: u8, text: &str) {
+    if encoding == REPLY_ENCODING_UTF16_BE {
+        for unit in text.encode_utf16() {
+            out.extend_from_slice(&unit.to_be_bytes());
+        }
+    } else {
+        out.extend_from_slice(text.as_bytes());
+    }
+}
+
 /// A device → server packet.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Packet {
@@ -106,6 +149,37 @@ pub enum Packet {
         alarm: AlarmCode,
         /// Language byte.
         language: u8,
+    },
+    /// `0x26` alarm sent by the real C902 (seen about every 3 min while driving): the same
+    /// content layout and fields as the `0x16` [`Packet::Alarm`].
+    AlarmAlt {
+        /// GPS block.
+        gps: GpsInfo,
+        /// LBS length byte, kept raw (the C902 sends 8 with zeroed LBS bytes).
+        lbs_length: u8,
+        /// Serving cell.
+        lbs: Lbs,
+        /// Status bits.
+        terminal: TerminalInfo,
+        /// Internal battery level 0..=6.
+        voltage_level: u8,
+        /// GSM signal level 0..=4.
+        gsm_level: u8,
+        /// Alarm code.
+        alarm: AlarmCode,
+        /// Language byte.
+        language: u8,
+    },
+    /// `0x21` reply to a `0x80` command, as the real C902 sends it (in `79 79` frames):
+    /// server flag, encoding byte, text; no cmdLen byte and no language word.
+    CommandReplyEncoded {
+        /// Server flag echoed from the command.
+        server_flag: u32,
+        /// Text encoding: [`REPLY_ENCODING_ASCII`] or [`REPLY_ENCODING_UTF16_BE`]; any
+        /// other value is kept and its bytes are decoded as UTF-8 (lossy).
+        encoding: u8,
+        /// Reply text.
+        text: String,
     },
     /// `0x15` reply to a `0x80` command.
     CommandReply {
@@ -238,21 +312,58 @@ impl Packet {
                     language: b()?,
                 })
             }
-            proto::ALARM => {
+            proto::ALARM | proto::ALARM_ALT => {
                 let mut r = exact(p, c, GpsInfo::LEN + 1 + Lbs::LEN + 5)?;
                 let gps = GpsInfo::read(&mut r).ok_or_else(short)?;
                 let lbs_length = r.u8().ok_or_else(short)?;
                 let lbs = Lbs::read(&mut r).ok_or_else(short)?;
                 let mut b = || r.u8().ok_or_else(short);
-                Ok(Packet::Alarm {
-                    gps,
-                    lbs_length,
-                    lbs,
-                    terminal: TerminalInfo::from_byte(b()?),
-                    voltage_level: b()?,
-                    gsm_level: b()?,
-                    alarm: AlarmCode::from(b()?),
-                    language: b()?,
+                let (terminal, voltage_level, gsm_level, alarm, language) = (
+                    TerminalInfo::from_byte(b()?),
+                    b()?,
+                    b()?,
+                    AlarmCode::from(b()?),
+                    b()?,
+                );
+                Ok(if p == proto::ALARM {
+                    Packet::Alarm {
+                        gps,
+                        lbs_length,
+                        lbs,
+                        terminal,
+                        voltage_level,
+                        gsm_level,
+                        alarm,
+                        language,
+                    }
+                } else {
+                    Packet::AlarmAlt {
+                        gps,
+                        lbs_length,
+                        lbs,
+                        terminal,
+                        voltage_level,
+                        gsm_level,
+                        alarm,
+                        language,
+                    }
+                })
+            }
+            proto::COMMAND_REPLY_ENCODED => {
+                if c.len() < ENCODED_REPLY_HEADER {
+                    return Err(DecodeError::Length {
+                        proto: p,
+                        expected: ENCODED_REPLY_HEADER,
+                        actual: c.len(),
+                    });
+                }
+                let mut r = Reader::new(c);
+                let server_flag = r.u32().ok_or_else(short)?;
+                let encoding = r.u8().ok_or_else(short)?;
+                Ok(Packet::CommandReplyEncoded {
+                    server_flag,
+                    encoding,
+                    text: decode_reply_text(encoding, r.rest()),
                 })
             }
             proto::COMMAND_REPLY => {
@@ -327,6 +438,8 @@ impl Packet {
             Packet::LocationV3 { .. } => proto::LOCATION_V3,
             Packet::Heartbeat { .. } => proto::HEARTBEAT,
             Packet::Alarm { .. } => proto::ALARM,
+            Packet::AlarmAlt { .. } => proto::ALARM_ALT,
+            Packet::CommandReplyEncoded { .. } => proto::COMMAND_REPLY_ENCODED,
             Packet::CommandReply { .. } => proto::COMMAND_REPLY,
             Packet::AddressQuery { .. } => proto::ADDRESS_QUERY,
             Packet::InfoTransfer(_) => proto::INFO_TRANSFER,
@@ -401,6 +514,16 @@ impl Packet {
                 gsm_level,
                 alarm,
                 language,
+            }
+            | Packet::AlarmAlt {
+                gps,
+                lbs_length,
+                lbs,
+                terminal,
+                voltage_level,
+                gsm_level,
+                alarm,
+                language,
             } => {
                 gps.write(&mut out)?;
                 out.push(*lbs_length);
@@ -420,6 +543,15 @@ impl Packet {
             } => {
                 write_command_text(&mut out, *server_flag, text.as_bytes())?;
                 out.extend_from_slice(&language.to_be_bytes());
+            }
+            Packet::CommandReplyEncoded {
+                server_flag,
+                encoding,
+                text,
+            } => {
+                out.extend_from_slice(&server_flag.to_be_bytes());
+                out.push(*encoding);
+                encode_reply_text(&mut out, *encoding, text);
             }
             Packet::AddressQuery {
                 gps,
@@ -466,11 +598,14 @@ impl Packet {
         Ok(out)
     }
 
-    /// The frame for this packet. `0x94` uses an extended `79 79` frame, as do unknown
-    /// packets too long for a short frame.
+    /// The frame for this packet. `0x94` and `0x21` use an extended `79 79` frame (as the
+    /// C902 sends them), as do unknown packets too long for a short frame.
     pub fn to_frame(&self, serial: u16) -> Result<Frame, EncodeError> {
         let content = self.content()?;
-        let extended = matches!(self, Packet::InfoTransfer(_)) || content.len() + 5 > 255;
+        let extended = matches!(
+            self,
+            Packet::InfoTransfer(_) | Packet::CommandReplyEncoded { .. }
+        ) || content.len() + 5 > 255;
         Ok(Frame {
             extended,
             proto: self.proto(),

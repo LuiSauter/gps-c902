@@ -7,8 +7,9 @@
 //!    outbound frame and marks the command `sent` with its server flag at once
 //!    ([`Dispatcher::command_written`]); the worker does the same if the reply wins the
 //!    race.
-//! 2. The `0x15` reply with the same flag completes it as `acknowledged` (or `failed` when
-//!    the reply reports an error); no reply within `FLEET_COMMAND_TIMEOUT_SECS` fails it.
+//! 2. The `0x15` (or `0x21`) reply with the same flag completes it as `acknowledged` (or
+//!    `failed` when the reply reports an error); no reply within
+//!    `FLEET_COMMAND_TIMEOUT_SECS` fails it.
 //! 3. Every change is published as a `command` live message. A successful engine cut or
 //!    restore creates a `fuel_cut` / `fuel_restore` event; once the last outstanding
 //!    profile command is acknowledged the profile is marked applied (`device_updated`).

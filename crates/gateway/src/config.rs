@@ -30,7 +30,7 @@ pub struct GatewayConfig {
     pub max_pending_events: usize,
     /// A connection that sends no byte for this long is closed (default 10 min).
     pub idle_timeout: Duration,
-    /// Wait for the `0x15` reply to a command (`FLEET_COMMAND_TIMEOUT_SECS`, default 60 s).
+    /// Wait for the `0x15` / `0x21` reply to a command (`FLEET_COMMAND_TIMEOUT_SECS`, default 60 s).
     pub command_timeout: Duration,
     /// A write to the device (ACK or command) that does not finish in this time closes
     /// the connection.

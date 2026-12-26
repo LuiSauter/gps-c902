@@ -142,7 +142,7 @@ impl Registry {
         lock(&self.waiters).remove(&flag);
     }
 
-    /// Delivers a `0x15` reply to the command waiting for `flag` from `imei`.
+    /// Delivers a `0x15` / `0x21` reply to the command waiting for `flag` from `imei`.
     /// `false` if no such waiter (the reply is still emitted as a packet event).
     pub(crate) fn complete(&self, flag: u32, imei: &Imei, text: &str) -> bool {
         let mut waiters = lock(&self.waiters);

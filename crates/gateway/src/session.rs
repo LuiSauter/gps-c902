@@ -84,11 +84,11 @@ struct Session {
     shutdown: CancellationToken,
 }
 
-/// The ACK a frame needs, if any: login, heartbeat and alarm echo protocol and serial;
-/// `0x94` in an extended frame echoes the subtype too.
+/// The ACK a frame needs, if any: login, heartbeat and alarms (`0x16`, `0x26`) echo
+/// protocol and serial; `0x94` in an extended frame echoes the subtype too.
 fn ack_for(frame: &Frame) -> Option<Vec<u8>> {
     match frame.proto {
-        proto::LOGIN | proto::HEARTBEAT | proto::ALARM => {
+        proto::LOGIN | proto::HEARTBEAT | proto::ALARM | proto::ALARM_ALT => {
             Some(gt06::ack(frame.proto, frame.serial))
         }
         proto::INFO_TRANSFER if frame.extended => frame
@@ -273,9 +273,14 @@ impl Session {
                     let packet = Packet::decode(&frame);
                     match &packet {
                         Ok(Packet::Login { imei, .. }) => self.on_login(imei, &raw, lookup),
-                        Ok(Packet::CommandReply {
-                            server_flag, text, ..
-                        }) => self.on_reply(*server_flag, text),
+                        Ok(
+                            Packet::CommandReply {
+                                server_flag, text, ..
+                            }
+                            | Packet::CommandReplyEncoded {
+                                server_flag, text, ..
+                            },
+                        ) => self.on_reply(*server_flag, text),
                         Ok(_) => {}
                         Err(e) => {
                             inc(&self.shared.metrics.decode_errors);

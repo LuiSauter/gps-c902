@@ -8,8 +8,9 @@
 //! - [`crc16`]: CRC-16/X-25 ("CRC-ITU" in the vendor document) over LEN..SERIAL.
 //! - [`Frame`], [`split_frame`], [`FrameDecoder`]: `78 78` (1-byte LEN) and `79 79`
 //!   (2-byte LEN) framing with resynchronization after garbage.
-//! - [`Packet`]: typed device → server packets (login, positions, heartbeat, alarm,
-//!   command reply, address query, info transfer) with decoders and encoders.
+//! - [`Packet`]: typed device → server packets (login, positions, heartbeat, alarms
+//!   `0x16`/`0x26`, command replies `0x15`/`0x21`, address query, info transfer) with
+//!   decoders and encoders.
 //! - [`ServerPacket`], [`ack`], [`ack_extended`], [`command`], [`address_reply_en`]:
 //!   server → device packets.
 //! - [`Command`]: typed, validated SMS/GPRS command texts carried inside `0x80`.
@@ -33,7 +34,7 @@ pub use error::{CommandError, DateTimeError, DecodeError, EncodeError, FrameErro
 pub use frame::{
     Frame, FrameDecoder, MAX_EXTENDED_LEN, START_EXTENDED, START_SHORT, STOP, split_frame,
 };
-pub use packet::{InfoTransfer, Packet};
+pub use packet::{InfoTransfer, Packet, REPLY_ENCODING_ASCII, REPLY_ENCODING_UTF16_BE};
 pub use server::{MAX_COMMAND_TEXT, ServerPacket, ack, ack_extended, address_reply_en, command};
 pub use types::{AlarmCode, DateTime, GpsInfo, Imei, Lbs, TerminalAlarm, TerminalInfo, UploadMode};
 
@@ -49,6 +50,11 @@ pub mod proto {
     pub const COMMAND_REPLY: u8 = 0x15;
     /// Alarm (location + status + alarm code).
     pub const ALARM: u8 = 0x16;
+    /// Command reply as the real C902 sends it: server flag + encoding + text
+    /// (`79 79` frames, no language word).
+    pub const COMMAND_REPLY_ENCODED: u8 = 0x21;
+    /// Alarm as the real C902 sends it: same layout as [`ALARM`] (must be ACKed the same way).
+    pub const ALARM_ALT: u8 = 0x26;
     /// Address query by phone number (unverified on the C902).
     pub const ADDRESS_QUERY: u8 = 0x1A;
     /// V3 location (ACC, upload mode, re-upload flag, mileage).

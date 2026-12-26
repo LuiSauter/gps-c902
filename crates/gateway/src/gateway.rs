@@ -35,7 +35,7 @@ pub enum GatewayError {
 /// Result of [`GatewayHandle::send_command`] once the command was written to the device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandOutcome {
-    /// The device answered with a `0x15` carrying the same server flag.
+    /// The device answered with a `0x15` or `0x21` carrying the same server flag.
     Replied {
         /// Server flag of the command.
         server_flag: u32,
@@ -130,9 +130,10 @@ impl Drop for IpSlot {
 /// # ACKs and backpressure
 ///
 /// Each connection runs in its own task. Login (`0x01`), heartbeat (`0x13`), alarm
-/// (`0x16`) and information transfer (`0x94`) frames are ACKed as soon as the bytes that
-/// carry them are decoded, before any event is queued for the consumer, and for any
-/// IMEI (known or not, logged in or not). The directory lookup runs after the login ACK.
+/// (`0x16`, `0x26`) and information transfer (`0x94`) frames are ACKed as soon as the
+/// bytes that carry them are decoded, before any event is queued for the consumer, and
+/// for any IMEI (known or not, logged in or not). The directory lookup runs after the
+/// login ACK.
 ///
 /// Events go to a bounded channel ([`GatewayConfig::event_capacity`]). When it is full,
 /// each session keeps its events in a local queue and **keeps reading and ACKing** until
@@ -245,7 +246,7 @@ pub struct GatewayHandle {
 
 impl GatewayHandle {
     /// Sends `text` (e.g. `DYD,000000#`) as a `0x80` command with a fresh server flag and
-    /// waits up to the configured command timeout for the matching `0x15` reply.
+    /// waits up to the configured command timeout for the matching `0x15` / `0x21` reply.
     pub async fn send_command(&self, imei: &Imei, text: &str) -> Result<CommandOutcome, SendError> {
         self.send_command_with_timeout(imei, text, self.shared.cfg.command_timeout)
             .await

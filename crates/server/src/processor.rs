@@ -390,6 +390,15 @@ impl DeviceProcessor {
                 gsm_level,
                 alarm,
                 ..
+            }
+            | Packet::AlarmAlt {
+                gps,
+                lbs,
+                terminal,
+                voltage_level,
+                gsm_level,
+                alarm,
+                ..
             } => {
                 let extra = PositionExtra {
                     acc: Some(terminal.acc),
@@ -455,6 +464,7 @@ impl DeviceProcessor {
             }
             Packet::Login { .. }
             | Packet::CommandReply { .. }
+            | Packet::CommandReplyEncoded { .. }
             | Packet::InfoTransfer(InfoTransfer::Other { .. })
             | Packet::Unknown { .. } => {}
         }
@@ -686,7 +696,7 @@ impl DeviceProcessor {
         Ok(())
     }
 
-    /// A device alarm (packet `0x16` or heartbeat alarm bits), collapsed by the deduper.
+    /// A device alarm (packet `0x16` / `0x26` or heartbeat alarm bits), collapsed by the deduper.
     #[allow(clippy::too_many_arguments)]
     async fn alarm_event(
         &mut self,

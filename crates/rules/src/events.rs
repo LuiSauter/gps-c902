@@ -276,7 +276,7 @@ pub const ALARM_CODES: &[(u8, Option<EventType>)] = &[
     (0xFF, Some(EventType::AccOff)),
 ];
 
-/// Maps an alarm code of packet `0x16` to an event type.
+/// Maps an alarm code of packet `0x16` (or `0x26`) to an event type.
 ///
 /// `0x00` (normal) yields `None`. Codes not listed in [`ALARM_CODES`] yield
 /// [`EventType::Other`] so nothing the device reports is dropped silently; keep the raw

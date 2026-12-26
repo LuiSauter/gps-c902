@@ -127,7 +127,7 @@ The platform sends F27 / F28 only when an operator confirms them while the devic
 | F43 | SMS time zone | `GMT,A,B,C#` |
 | F44 | Standard or V3 protocol | `SZCS#GT06SEL=1` |
 | F45 | Status, parameter and version queries | `STATUS#`, `PARAM#`, `VERSION#` |
-| F46 | Any SMS command over the data link | packet `0x80`, reply `0x15` |
+| F46 | Any SMS command over the data link | packet `0x80`, reply `0x15` (the real C902 answers with `0x21`) |
 
 ### Derived on the server (sold as features)
 | ID | Feature |
@@ -190,9 +190,11 @@ Vendor platform: `www.gps16888.com`. User = IMEI, default password `123456`. **C
 | `0x22` | device → server | V3 position: adds ACC, upload mode, re-upload flag, mileage | No |
 | `0x13` | device → server | Heartbeat: terminal info, voltage level, GSM level, alarm/language | **Yes, within 5 s** |
 | `0x16` | device → server | Alarm: position + LBS length byte + status + alarm code | Not specified; GT06 servers normally ACK |
+| `0x26` | device → server | Alarm sent by the real C902 (about every 3 min while driving): same layout and fields as `0x16`. Production frame 2026-12-26: `787825261a0c1a0f1e0dcf01e817c206c76eaf3158fd080000000000000000cd0604030209afb0dc0d0a` (LBS length `08` + 8 zero bytes, alarm `03` shock) | ACKed like `0x16` (protocol and serial echoed) |
 | `0x1A` | device → server | Address query by phone number | Server sends the address |
 | `0x80` | server → device | Command: cmdLen(1) + server flag(4) + ASCII command | — |
 | `0x15` | device → server | Command reply: cmdLen(1) + server flag(4) + ASCII + language(2) | — |
+| `0x21` (79 79) | device → server | Command reply sent by the real C902: server flag(4) + encoding(1: `01` ASCII, `02` UTF-16BE) + text; no cmdLen, no language. Matched by server flag like `0x15`. Production frame 2026-12-26: `7979001f215c1490fe0143454e5445522c413a2b353931373038323930353309f6157e0d0a` (flag `5c1490fe`, text `CENTER,A:+59170829053`, answering `CENTER,A,+59170829053#`) | — |
 | `0x94` (79 79) | device → server | Subtype `0x00`: external voltage. Subtype `0x0A`: IMEI + IMSI + ICCID | ACK seen in examples |
 
 The ACK echoes the protocol number and the device serial: `78 78 05 <proto> <serial> <crc> 0D 0A`.

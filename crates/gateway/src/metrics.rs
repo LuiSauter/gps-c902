@@ -141,7 +141,7 @@ pub struct MetricsSnapshot {
     pub events_dropped: u64,
     /// Commands written to a device.
     pub commands_sent: u64,
-    /// Commands answered with a matching `0x15`.
+    /// Commands answered with a matching `0x15` / `0x21`.
     pub commands_replied: u64,
     /// Commands without a reply within the timeout.
     pub commands_timed_out: u64,

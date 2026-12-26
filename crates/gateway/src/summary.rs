@@ -85,6 +85,15 @@ pub fn describe(packet: &Packet) -> String {
             gsm_level,
             alarm,
             ..
+        }
+        | Packet::AlarmAlt {
+            gps: g,
+            lbs: l,
+            terminal: t,
+            voltage_level,
+            gsm_level,
+            alarm,
+            ..
         } => format!(
             "ALARM code={alarm:?} {} {} {} voltage={voltage_level} gsm={gsm_level}",
             gps(g),
@@ -96,6 +105,11 @@ pub fn describe(packet: &Packet) -> String {
             text,
             language,
         } => format!("REPLY flag={server_flag:#010x} lang={language} text={text:?}"),
+        Packet::CommandReplyEncoded {
+            server_flag,
+            encoding,
+            text,
+        } => format!("REPLY flag={server_flag:#010x} encoding={encoding} text={text:?}"),
         Packet::AddressQuery {
             gps: g,
             phone,

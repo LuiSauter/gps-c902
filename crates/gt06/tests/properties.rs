@@ -7,7 +7,7 @@ use gt06::{
 };
 use proptest::prelude::*;
 
-const KNOWN_PROTOS: &[u8] = &[0x01, 0x12, 0x13, 0x15, 0x16, 0x1A, 0x22, 0x94];
+const KNOWN_PROTOS: &[u8] = &[0x01, 0x12, 0x13, 0x15, 0x16, 0x1A, 0x21, 0x22, 0x26, 0x94];
 
 fn datetime() -> impl Strategy<Value = DateTime> {
     (
@@ -177,6 +177,37 @@ fn packet() -> impl Strategy<Value = Packet> {
                 server_flag,
                 text,
                 language,
+            }
+        }),
+        (
+            gps(),
+            any::<u8>(),
+            lbs(),
+            terminal(),
+            any::<u8>(),
+            any::<u8>(),
+            alarm_code(),
+            any::<u8>()
+        )
+            .prop_map(
+                |(gps, lbs_length, lbs, terminal, voltage_level, gsm_level, alarm, language)| {
+                    Packet::AlarmAlt {
+                        gps,
+                        lbs_length,
+                        lbs,
+                        terminal,
+                        voltage_level,
+                        gsm_level,
+                        alarm,
+                        language,
+                    }
+                }
+            ),
+        (any::<u32>(), any::<u8>(), ".{0,100}").prop_map(|(server_flag, encoding, text)| {
+            Packet::CommandReplyEncoded {
+                server_flag,
+                encoding,
+                text,
             }
         }),
         (

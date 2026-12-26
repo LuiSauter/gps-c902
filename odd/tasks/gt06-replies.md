@@ -9,7 +9,7 @@ Branch `feat/live-playback` (shared with the live map work; disjoint files). Par
 
 ## Tasks
 
-- **T1** S1: decode `0x21` command replies and `0x26` alarms from the real device. Route: writer. Risk: none (decoder additions; no change to existing packet types). Commit: pending.
+- **T1** S1: decode `0x21` command replies and `0x26` alarms from the real device. Route: writer. Risk: none (decoder additions; no change to existing packet types). Commit: 2003bf2. Writer used new variants `CommandReplyEncoded` and `AlarmAlt` instead of reusing `CommandReply` (accepted). The `0x26` status byte `cd` reports bit 7 (fuel/power cut) set while the car drives at 49 km/h: the relay output is active on the device; the relay is probably not wired.
 
 ## Log
 
